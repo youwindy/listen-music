@@ -46,6 +46,8 @@ jobs:
     timeout-minutes: 45
     env:
       RCT_REACT_NATIVE_MAVEN_MIRROR_ENABLED: "false"
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -64,10 +66,13 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
-          # ubuntu-latest 已预装 Android SDK 与 cmdline-tools（sdkmanager 在 PATH 中）
-          sdkmanager --version
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install \
+          # ubuntu-latest 已预装 Android SDK；cmdline-tools 未加入 PATH，需按实际目录定位 sdkmanager
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          echo "sdkmanager: $SDKMANAGER"
+          "$SDKMANAGER" --version
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install \
             "platforms;android-37.0" \
             "build-tools;37.0.0" \
             "ndk;28.2.13676358" \
