@@ -24,13 +24,15 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 应用内更新原生模块（JS 侧名称 AppUpdate）：
  * - 读取本机 PackageInfo 版本号；
- * - 后台线程 HTTPS 下载 GitHub Release 的 APK 到 filesDir/updates（跟随重定向，校验包名）；
+ * - 后台线程 HTTPS 下载 GitHub Release（或镜像）的 APK 到 filesDir/updates（跟随重定向）；
+ * - 下载完成与安装前均校验：包名、versionCode 必须高于当前版本、签名证书与当前应用一致；
  * - 通过 FileProvider 调起系统安装器；Android 8+ 先引导用户在系统设置中允许「安装未知应用」；
  * - 下载进度通过 RCTDeviceEventEmitter 的 ListenMusicUpdateEvent 事件上报。
  */
@@ -51,15 +53,9 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
   fun getVersionInfo(promise: Promise) {
     try {
       val info = readPackageInfo()
-      val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        info.longVersionCode
-      } else {
-        @Suppress("DEPRECATION")
-        info.versionCode.toLong()
-      }
       val map = Arguments.createMap()
       map.putString("versionName", info.versionName ?: "")
-      map.putDouble("versionCode", code.toDouble())
+      map.putDouble("versionCode", versionCodeOf(info).toDouble())
       promise.resolve(map)
     } catch (e: Throwable) {
       promise.reject("VERSION_INFO_FAILED", "读取应用版本失败: ${e.message}", e)
@@ -141,6 +137,8 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
   fun installApk(path: String, promise: Promise) {
     try {
       val file = resolveUpdateFile(path)
+      // 调起安装器前再次校验安装包（版本号与签名必须匹配当前应用）
+      validateArchive(file)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
           !reactContext.packageManager.canRequestPackageInstalls()) {
         val res = Arguments.createMap()
@@ -168,28 +166,133 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
     }
   }
 
-  private fun readPackageInfo(): PackageInfo {
+  private fun versionCodeOf(info: PackageInfo): Long =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        info.longVersionCode
+      } else {
+        @Suppress("DEPRECATION")
+        info.versionCode.toLong()
+      }
+
+  private fun signatureFlags(): Int =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        PackageManager.GET_SIGNING_CERTIFICATES
+      } else {
+        @Suppress("DEPRECATION")
+        PackageManager.GET_SIGNATURES
+      }
+
+  private fun readPackageInfo(): PackageInfo = installedPackageInfo(withSignatures = false)
+
+  private fun installedPackageInfo(withSignatures: Boolean): PackageInfo {
     val pm = reactContext.packageManager
+    val flags = if (withSignatures) signatureFlags() else 0
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      pm.getPackageInfo(reactContext.packageName, PackageManager.PackageInfoFlags.of(0))
+      pm.getPackageInfo(reactContext.packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
     } else {
       @Suppress("DEPRECATION")
-      pm.getPackageInfo(reactContext.packageName, 0)
+      pm.getPackageInfo(reactContext.packageName, flags)
     }
   }
 
-  private fun archivePackageInfo(path: String): PackageInfo? {
+  private fun archivePackageInfo(path: String, withSignatures: Boolean = false): PackageInfo? {
     return try {
       val pm = reactContext.packageManager
+      val flags = if (withSignatures) signatureFlags() else 0
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        pm.getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(0))
+        pm.getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(flags.toLong()))
       } else {
         @Suppress("DEPRECATION")
-        pm.getPackageArchiveInfo(path, 0)
+        pm.getPackageArchiveInfo(path, flags)
       }
     } catch (_: Throwable) {
       null
     }
+  }
+
+  private fun sha256Hex(data: ByteArray): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(data)
+    val hex = "0123456789abcdef"
+    val sb = StringBuilder(digest.size * 2)
+    for (b in digest) {
+      val v = b.toInt() and 0xff
+      sb.append(hex[v ushr 4]).append(hex[v and 0x0f])
+    }
+    return sb.toString()
+  }
+
+  /** 提取 PackageInfo 的签名证书 SHA-256 集合（兼容 API 24+）。 */
+  private fun signatureDigests(info: PackageInfo?): Set<String> {
+    if (info == null) {
+      return emptySet()
+    }
+    val result = mutableSetOf<String>()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      try {
+        val signingInfo = info.signingInfo
+        if (signingInfo != null) {
+          val signers = signingInfo.apkContentsSigners
+          if (signers != null) {
+            for (signature in signers) {
+              result.add(sha256Hex(signature.toByteArray()))
+            }
+          }
+          if (result.isEmpty()) {
+            val history = signingInfo.signingCertificateHistory
+            if (history != null) {
+              for (signature in history) {
+                result.add(sha256Hex(signature.toByteArray()))
+              }
+            }
+          }
+        }
+      } catch (_: Throwable) {
+        // 某些 ROM 的 signingInfo 读取异常时回退 signatures
+      }
+    }
+    if (result.isEmpty()) {
+      try {
+        @Suppress("DEPRECATION")
+        val signatures = info.signatures
+        if (signatures != null) {
+          for (signature in signatures) {
+            result.add(sha256Hex(signature.toByteArray()))
+          }
+        }
+      } catch (_: Throwable) {
+        // ignore
+      }
+    }
+    return result
+  }
+
+  private data class ArchiveCheck(val versionName: String, val versionCode: Long)
+
+  /**
+   * 校验下载的安装包：
+   * 1. 包名必须是本应用；
+   * 2. versionCode 必须高于当前安装版本（否则无法覆盖升级）；
+   * 3. 签名证书必须与当前应用一致（镜像可能被篡改）。
+   */
+  private fun validateArchive(file: File): ArchiveCheck {
+    val archive = archivePackageInfo(file.absolutePath, withSignatures = true)
+        ?: throw IOException("下载的文件不是有效的安装包")
+    if (archive.packageName != reactContext.packageName) {
+      throw IOException("下载的文件不是有效的「听歌」安装包")
+    }
+    val archiveVersionCode = versionCodeOf(archive)
+    val currentVersionCode = versionCodeOf(readPackageInfo())
+    if (archiveVersionCode <= currentVersionCode) {
+      throw IOException("安装包版本不高于当前版本，已中止更新")
+    }
+    val archiveDigests = signatureDigests(archive)
+    val currentDigests = signatureDigests(installedPackageInfo(withSignatures = true))
+    if (archiveDigests.isEmpty() ||
+        currentDigests.isEmpty() ||
+        archiveDigests.none { it in currentDigests }) {
+      throw IOException("安装包签名与当前应用不一致，已拒绝安装")
+    }
+    return ArchiveCheck(archive.versionName ?: "", archiveVersionCode)
   }
 
   private fun updatesDir(): File = File(reactContext.filesDir, "updates").apply { mkdirs() }
@@ -340,14 +443,17 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
       partFile.delete()
       throw IOException("保存安装包失败")
     }
-    val archive = archivePackageInfo(targetFile.absolutePath)
-    if (archive == null || archive.packageName != reactContext.packageName) {
+    val check = try {
+      validateArchive(targetFile)
+    } catch (e: Throwable) {
       targetFile.delete()
-      throw IOException("下载的文件不是有效的「听歌」安装包")
+      throw e
     }
     val result = Arguments.createMap()
     result.putString("path", targetFile.absolutePath)
     result.putDouble("size", downloaded.toDouble())
+    result.putString("versionName", check.versionName)
+    result.putDouble("versionCode", check.versionCode.toDouble())
     return result
   }
 

@@ -50,6 +50,7 @@ export default function UpdateModal() {
   const downloaded = useUpdateStore(s => s.downloaded);
   const total = useUpdateStore(s => s.total);
   const percent = useUpdateStore(s => s.percent);
+  const downloadSource = useUpdateStore(s => s.downloadSource);
   const remindLater = useUpdateStore(s => s.remindLater);
   const skipVersion = useUpdateStore(s => s.skipVersion);
   const startDownload = useUpdateStore(s => s.startDownload);
@@ -147,7 +148,8 @@ export default function UpdateModal() {
                 </Text>
               </View>
               <Text style={styles.body}>
-                安装包正在下载到应用私有目录，完成后会自动调起系统安装器。
+                安装包正在下载到应用私有目录，完成后会自动校验签名与版本并调起系统安装器。
+                {downloadSource ? `\n下载源：${downloadSource}（失败会自动尝试其他源）` : ''}
               </Text>
               <View style={styles.actions}>
                 <ActionButton

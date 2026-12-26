@@ -54,21 +54,22 @@ function AppShell() {
     usePlayerStore.getState().hydrate();
   }, []);
 
-  // 启动后延迟静默检查 GitHub 最新 Release；不阻塞首屏，也不打扰播放
+  // 启动后延迟静默检查 GitHub 最新 Release（按设置中的更新源走镜像 / 官方）；不阻塞首屏，也不打扰播放
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    useUpdateStore
-      .getState()
-      .hydrate()
-      .then(() => {
-        if (cancelled) {
-          return;
-        }
-        timer = setTimeout(() => {
-          useUpdateStore.getState().checkAuto();
-        }, 1500);
-      });
+    Promise.all([
+      // 确保更新源 / 自定义镜像设置已从本地恢复后再检查更新
+      useSettingsStore.getState().hydrate(),
+      useUpdateStore.getState().hydrate(),
+    ]).then(() => {
+      if (cancelled) {
+        return;
+      }
+      timer = setTimeout(() => {
+        useUpdateStore.getState().checkAuto();
+      }, 1500);
+    });
     return () => {
       cancelled = true;
       if (timer) {

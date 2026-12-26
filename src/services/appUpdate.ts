@@ -10,6 +10,10 @@ export interface ApkDownloadResult {
   /** 安装包在本机应用私有目录的绝对路径 */
   path: string;
   size: number;
+  /** 从下载的 APK 中解析出的 versionName */
+  versionName: string;
+  /** 从下载的 APK 中解析出的 versionCode */
+  versionCode: number;
 }
 
 export interface ApkInstallResult {
@@ -113,6 +117,12 @@ export async function downloadApk(
     return {
       path: res.path,
       size: typeof res.size === 'number' && res.size > 0 ? res.size : 0,
+      versionName:
+        typeof res.versionName === 'string' ? res.versionName.trim() : '',
+      versionCode:
+        typeof res.versionCode === 'number' && Number.isFinite(res.versionCode)
+          ? res.versionCode
+          : 0,
     };
   } catch (e) {
     throw toError(e, '下载更新失败，请检查网络后重试');

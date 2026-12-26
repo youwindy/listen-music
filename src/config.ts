@@ -66,10 +66,26 @@ export const HOT_KEYWORDS = [
  * 应用版本号（需与 android/app/build.gradle 的 versionName、package.json 的 version 保持一致；
  * 运行时优先以原生 PackageInfo.versionName 为准）。
  */
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.1.1';
+
+/** 更新源策略：mirror=镜像优先，auto=官方优先失败走镜像，official=仅官方。 */
+export type UpdateSourceMode = 'mirror' | 'auto' | 'official';
+export const DEFAULT_UPDATE_SOURCE: UpdateSourceMode = 'mirror';
 
 /** GitHub 仓库：应用内更新读取其最新 Release。 */
 export const GITHUB_REPO = 'youwindy/listen-music';
 export const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO}`;
 export const RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
+export const LATEST_RELEASE_API_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
+export const RELEASES_ATOM_URL = `${GITHUB_REPO_URL}/releases.atom`;
 export const UPDATE_USER_AGENT = 'listen-music-android';
+
+/**
+ * 内置 GitHub 镜像前缀（前缀式代理：镜像地址 + 完整 GitHub 原始链接）。
+ * 公共镜像可能随时间失效，集中在此处便于后续版本替换；用户也可在设置页填写自定义镜像。
+ */
+export const GITHUB_MIRROR_PREFIXES = [
+  'https://gh-proxy.org/',
+  'https://gh-proxy.com/',
+  'https://ghproxy.net/',
+];

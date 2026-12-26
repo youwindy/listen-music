@@ -7,15 +7,19 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import {
   DEFAULT_PROVIDER,
+  GITHUB_MIRROR_PREFIXES,
   GITHUB_REPO,
   GITHUB_REPO_URL,
   type ProviderMode,
+  type UpdateSourceMode,
 } from '../config';
 import { pingProvider } from '../api';
+import { normalizeMirrorPrefix } from '../api/update';
 import { useSettingsStore } from '../store/settingsStore';
 import { useUpdateStore } from '../store/updateStore';
 import { colors, radius, spacing } from '../theme';
@@ -54,9 +58,39 @@ const PROVIDER_LABEL: Record<ProviderMode, string> = {
   bilibili: '仅 B 站（Bilibili）',
 };
 
+const UPDATE_SOURCE_OPTIONS: {
+  value: UpdateSourceMode;
+  label: string;
+  desc: string;
+}[] = [
+  {
+    value: 'mirror',
+    label: '镜像优先（推荐）',
+    desc: '优先通过自定义 / 内置 GitHub 镜像检查更新与下载 APK，失败时自动回退 GitHub 官方；安装前会校验签名与版本',
+  },
+  {
+    value: 'auto',
+    label: '自动',
+    desc: '优先 GitHub 官方直连，失败或接口限流时自动切换到镜像',
+  },
+  {
+    value: 'official',
+    label: '仅官方',
+    desc: '只使用 GitHub 官方接口与下载地址（国内网络可能较慢或被限流）',
+  },
+];
+
+const BUILTIN_MIRROR_TEXT = GITHUB_MIRROR_PREFIXES.map(prefix =>
+  prefix.replace(/^https:\/\//, '').replace(/\/+$/, ''),
+).join('、');
+
 export default function SettingsScreen() {
   const provider = useSettingsStore(s => s.provider);
   const setProvider = useSettingsStore(s => s.setProvider);
+  const updateSource = useSettingsStore(s => s.updateSource);
+  const setUpdateSource = useSettingsStore(s => s.setUpdateSource);
+  const customMirror = useSettingsStore(s => s.customMirror);
+  const setCustomMirror = useSettingsStore(s => s.setCustomMirror);
   const currentVersion = useUpdateStore(s => s.currentVersion);
   const versionCode = useUpdateStore(s => s.versionCode);
   const checkingUpdate = useUpdateStore(s => s.checking);
@@ -68,10 +102,41 @@ export default function SettingsScreen() {
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(
     null,
   );
+  const [mirrorDraft, setMirrorDraft] = useState(customMirror);
+  const [mirrorMsg, setMirrorMsg] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     setProviderDraft(provider);
   }, [provider]);
+
+  useEffect(() => {
+    setMirrorDraft(customMirror);
+  }, [customMirror]);
+
+  const onSaveMirror = () => {
+    Keyboard.dismiss();
+    const raw = mirrorDraft.trim();
+    if (!raw) {
+      setCustomMirror('');
+      setMirrorDraft('');
+      setMirrorMsg({ ok: true, text: '已清除自定义镜像，将使用内置镜像' });
+      return;
+    }
+    const normalized = normalizeMirrorPrefix(raw);
+    if (!normalized) {
+      setMirrorMsg({
+        ok: false,
+        text: '镜像地址无效，请输入 https:// 开头的地址（可带端口与路径）',
+      });
+      return;
+    }
+    setCustomMirror(normalized);
+    setMirrorDraft(normalized);
+    setMirrorMsg({ ok: true, text: `已保存自定义镜像：${normalized}` });
+  };
 
   const onSave = () => {
     Keyboard.dismiss();
@@ -202,6 +267,82 @@ export default function SettingsScreen() {
         </View>
       </View>
 
+      <Text style={styles.sectionTitle}>应用更新</Text>
+      <View style={styles.card}>
+        {UPDATE_SOURCE_OPTIONS.map((opt, i) => {
+          const active = updateSource === opt.value;
+          return (
+            <Pressable
+              key={opt.value}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active }}
+              style={[styles.optionRow, i > 0 && styles.optionDivider]}
+              onPress={() => {
+                Keyboard.dismiss();
+                setUpdateSource(opt.value);
+              }}>
+              <View style={[styles.radio, active && styles.radioActive]}>
+                {active ? <View style={styles.radioDot} /> : null}
+              </View>
+              <View style={styles.optionText}>
+                <Text
+                  style={[styles.optionLabel, active && styles.optionLabelActive]}>
+                  {opt.label}
+                </Text>
+                <Text style={styles.optionDesc}>{opt.desc}</Text>
+              </View>
+            </Pressable>
+          );
+        })}
+        <View style={styles.divider} />
+        <Text style={styles.mirrorTitle}>自定义镜像前缀</Text>
+        <Text style={styles.mirrorDesc}>
+          前缀式代理：镜像地址 + 完整 GitHub 链接，例如 https://gh-proxy.org/ 。留空则只使用内置镜像。
+        </Text>
+        <View style={styles.mirrorRow}>
+          <TextInput
+            style={styles.mirrorInput}
+            value={mirrorDraft}
+            onChangeText={text => {
+              setMirrorDraft(text);
+              if (mirrorMsg) {
+                setMirrorMsg(null);
+              }
+            }}
+            placeholder="https://gh-proxy.org/"
+            placeholderTextColor={colors.textMuted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            returnKeyType="done"
+            onSubmitEditing={onSaveMirror}
+            accessibilityLabel="自定义镜像前缀"
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="保存自定义镜像"
+            style={({ pressed }) => [
+              styles.mirrorSaveBtn,
+              pressed && styles.pressed,
+            ]}
+            onPress={onSaveMirror}>
+            <Text style={styles.mirrorSaveText}>保存</Text>
+          </Pressable>
+        </View>
+        {mirrorMsg ? (
+          <Text
+            style={[
+              styles.updateMessage,
+              { color: mirrorMsg.ok ? colors.green : colors.danger },
+            ]}>
+            {mirrorMsg.text}
+          </Text>
+        ) : null}
+        <Text style={styles.hint}>
+          内置镜像：{BUILTIN_MIRROR_TEXT}。更新源与镜像设置即时生效；镜像仅用于公开的更新检查与安装包下载，不会携带任何账号信息，安装前仍会校验包名、版本号与官方签名。
+        </Text>
+      </View>
+
       <Text style={styles.sectionTitle}>关于</Text>
       <View style={styles.card}>
         <View style={styles.row}>
@@ -258,7 +399,7 @@ export default function SettingsScreen() {
         <Text style={styles.about}>
           本应用通过公共接口获取歌曲搜索、榜单、歌单、歌词与播放地址，仅供个人学习与自用。不提供
           VIP / 付费歌曲破解；无版权或需付费的歌曲会提示暂无可用音源并自动跳过。应用内更新从
-          GitHub Releases 获取官方安装包，升级前请保持网络畅通。
+          GitHub Releases（或镜像）获取官方安装包，安装前会校验包名、版本号与签名，升级前请保持网络畅通。
         </Text>
       </View>
     </ScrollView>
@@ -431,6 +572,48 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
     marginTop: spacing.sm,
+  },
+  mirrorTitle: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  mirrorDesc: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 4,
+    marginBottom: spacing.sm,
+  },
+  mirrorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  mirrorInput: {
+    flex: 1,
+    height: 40,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgElevated,
+    color: colors.text,
+    fontSize: 13,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 0,
+  },
+  mirrorSaveBtn: {
+    marginLeft: spacing.sm,
+    height: 40,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mirrorSaveText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '700',
   },
   repoLink: {
     color: colors.accent,
