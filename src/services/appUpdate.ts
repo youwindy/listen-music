@@ -23,6 +23,24 @@ export interface ApkInstallResult {
   started: boolean;
 }
 
+export interface DownloadApkOptions {
+  /** 允许复用同名 .part 文件，通过 HTTP Range 续传 */
+  resume?: boolean;
+  /** 期望的 versionName（Release 版本），原生校验不一致时删除安装包并拒绝 */
+  expectedVersionName?: string;
+}
+
+/** 保留原生错误码的错误对象（如 DOWNLOAD_INVALID_ARCHIVE / DOWNLOAD_NETWORK_FAILED） */
+export class AppUpdateError extends Error {
+  code?: string;
+
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = 'AppUpdateError';
+    this.code = code;
+  }
+}
+
 export interface UpdateProgressEvent {
   type: 'progress';
   downloaded: number;
@@ -36,7 +54,11 @@ interface NativeAppUpdate {
   getVersionInfo(): Promise<AppVersionInfo>;
   canInstallPackages(): Promise<boolean>;
   openInstallPermissionSettings(): Promise<boolean>;
-  downloadApk(url: string, fileName: string): Promise<ApkDownloadResult>;
+  downloadApk(
+    url: string,
+    fileName: string,
+    options: DownloadApkOptions,
+  ): Promise<ApkDownloadResult>;
   cancelDownload(): Promise<boolean>;
   installApk(path: string): Promise<ApkInstallResult>;
 }
@@ -50,11 +72,14 @@ const PROGRESS_EVENT = 'ListenMusicUpdateEvent';
 function toError(e: unknown, fallback: string): Error {
   if (e && typeof e === 'object') {
     const message = (e as { message?: unknown }).message;
-    if (typeof message === 'string' && message.trim()) {
-      return new Error(message.trim());
-    }
+    const code = (e as { code?: unknown }).code;
+    const text = typeof message === 'string' && message.trim() ? message.trim() : fallback;
+    return new AppUpdateError(
+      text,
+      typeof code === 'string' && code ? code : undefined,
+    );
   }
-  return new Error(fallback);
+  return new AppUpdateError(fallback);
 }
 
 /** 读取原生 PackageInfo 中的版本信息；原生模块不可用时退回 JS 常量。 */
@@ -101,16 +126,23 @@ export async function openInstallPermissionSettings(): Promise<boolean> {
   }
 }
 
-/** 在后台线程下载 APK 到应用私有目录（仅 HTTPS，跟随重定向并校验包名）。 */
+/**
+ * 在后台线程下载 APK 到应用私有目录（仅 HTTPS，跟随重定向并校验版本与签名）。
+ * 传入 resume=true 时原生会复用同名 .part 并通过 Range 续传。
+ */
 export async function downloadApk(
   url: string,
   fileName: string,
+  options: DownloadApkOptions = {},
 ): Promise<ApkDownloadResult> {
   if (!native) {
     throw new Error('当前平台不支持应用内更新');
   }
   try {
-    const res = await native.downloadApk(url, fileName);
+    const res = await native.downloadApk(url, fileName, {
+      resume: !!options.resume,
+      expectedVersionName: options.expectedVersionName ?? '',
+    });
     if (!res || typeof res.path !== 'string' || !res.path) {
       throw new Error('下载完成但未找到安装包');
     }

@@ -3,7 +3,6 @@ import { APP_VERSION } from '../config';
 import {
   buildDownloadCandidates,
   checkForUpdate,
-  compareVersions,
   type LatestRelease,
 } from '../api/update';
 import {
@@ -16,6 +15,7 @@ import {
   openInstallPermissionSettings,
 } from '../services/appUpdate';
 import { storageGet, storageSet } from '../services/storage';
+import { errorText, runDownloadCandidates } from '../utils/updateDownload';
 import { useSettingsStore } from './settingsStore';
 
 const STORAGE_KEY = 'listenmusic.update.v1';
@@ -58,6 +58,10 @@ export interface UpdateState {
   apkPath: string | null;
   /** 当前下载尝试使用的来源名称（官方 / 镜像域名） */
   downloadSource: string | null;
+  /** 失败后是否保留了已下载进度，重试时可续传 */
+  resumable: boolean;
+  /** 可续传进度所属的目标版本 */
+  resumableVersion: string | null;
 
   hydrate: () => Promise<void>;
   checkAuto: () => Promise<void>;
@@ -73,18 +77,6 @@ export interface UpdateState {
   /** App 回到前台时调用：若在等待安装权限且已授权，则继续安装 */
   handleAppActive: () => Promise<void>;
   closeModal: () => void;
-}
-
-function errorText(e: unknown, fallback: string): string {
-  return e instanceof Error && e.message ? e.message : fallback;
-}
-
-/** 安装包校验类错误比普通网络错误更值得展示给用户 */
-function isIntegrityError(e: unknown): boolean {
-  const message = errorText(e, '');
-  return /(签名与当前应用不一致|版本不高于当前版本|版本.*与发布版本.*不一致|无法读取安装包版本信息|不是有效的.*安装包|安装包格式无效)/.test(
-    message,
-  );
 }
 
 function persistSkipped(skippedVersion: string | null) {
@@ -153,6 +145,8 @@ export const useUpdateStore = create<UpdateState>()((set, get) => {
     percent: 0,
     apkPath: null,
     downloadSource: null,
+    resumable: false,
+    resumableVersion: null,
 
     hydrate: async () => {
       const persisted = await storageGet<PersistedUpdate>(STORAGE_KEY);
@@ -269,10 +263,12 @@ export const useUpdateStore = create<UpdateState>()((set, get) => {
       }
       const latest = get().latest;
       const apk = latest?.apk;
-      if (!apk || !latest) {
+      if (!latest || !apk) {
         set({
           phase: 'error',
           error: '该版本暂未附带 APK 安装包，请前往 GitHub Releases 页面手动下载',
+          resumable: false,
+          resumableVersion: null,
         });
         return;
       }
@@ -283,48 +279,74 @@ export const useUpdateStore = create<UpdateState>()((set, get) => {
         settings.customMirror,
       );
       if (candidates.length === 0) {
-        set({ phase: 'error', error: '更新地址无效，请重新检查更新' });
+        set({
+          phase: 'error',
+          error: '更新地址无效，请重新检查更新',
+          resumable: false,
+          resumableVersion: null,
+        });
         return;
       }
 
       const seq = ++downloadSeq;
+      const before = get();
+      const resumingExisting =
+        before.resumable &&
+        before.resumableVersion === latest.version &&
+        before.downloaded > 0;
       set({
         phase: 'downloading',
         error: null,
-        downloaded: 0,
-        total: apk.size > 0 ? apk.size : 0,
-        percent: 0,
+        downloaded: resumingExisting ? before.downloaded : 0,
+        total: apk.size > 0 ? apk.size : resumingExisting ? before.total : 0,
+        percent: resumingExisting ? before.percent : 0,
         apkPath: null,
         downloadSource: candidates[0].label,
+        resumable: false,
       });
 
-      let lastError: unknown = null;
-      let integrityError: unknown = null;
-      for (let i = 0; i < candidates.length; i++) {
-        if (seq !== downloadSeq) {
-          return;
-        }
-        const candidate = candidates[i];
-        set({
-          downloadSource: candidate.label,
-          downloaded: 0,
-          total: apk.size > 0 ? apk.size : 0,
-          percent: 0,
-          error: null,
-        });
-        try {
-          const result = await downloadApk(candidate.url, apk.name);
+      const outcome = await runDownloadCandidates({
+        candidates,
+        expectedVersion: latest.version,
+        fallbackError: '下载更新失败，请检查网络后重试',
+        download: (candidate, opts) =>
+          downloadApk(candidate.url, apk.name, {
+            resume: opts.resume,
+            expectedVersionName: opts.expectedVersionName,
+          }),
+        discard: () => cancelApkDownload(),
+        isCurrent: () => seq === downloadSeq,
+        onAttemptStart: (candidate, _index, info) => {
           if (seq !== downloadSeq) {
             return;
           }
-          const actualVersion = result.versionName;
-          if (!actualVersion) {
-            throw new Error('无法读取安装包版本信息');
+          const cur = get();
+          // 校验失败后原生已删除文件：从头开始并清零进度
+          const resetProgress = !info.resume && cur.downloaded > 0;
+          set({
+            downloadSource: candidate.label,
+            error: null,
+            resumable: false,
+            downloaded: resetProgress ? 0 : cur.downloaded,
+            total: apk.size > 0 ? apk.size : resetProgress ? 0 : cur.total,
+            percent: resetProgress ? 0 : cur.percent,
+          });
+        },
+        onAttemptFailure: (_candidate, _error, info) => {
+          if (seq !== downloadSeq) {
+            return;
           }
-          if (compareVersions(actualVersion, latest.version) !== 0) {
-            throw new Error(
-              `安装包版本 v${actualVersion} 与发布版本 v${latest.version} 不一致`,
-            );
+          if (info.integrity) {
+            set({
+              downloaded: 0,
+              total: apk.size > 0 ? apk.size : 0,
+              percent: 0,
+            });
+          }
+        },
+        onDownloaded: async result => {
+          if (seq !== downloadSeq) {
+            return;
           }
           const size =
             result.size > 0
@@ -337,33 +359,27 @@ export const useUpdateStore = create<UpdateState>()((set, get) => {
             downloaded: size,
             total: size > 0 ? size : get().total,
             percent: 100,
+            resumable: false,
+            resumableVersion: null,
           });
           await installDownloaded(seq);
-          return;
-        } catch (e) {
-          if (seq !== downloadSeq) {
-            return;
-          }
-          lastError = e;
-          if (!integrityError && isIntegrityError(e)) {
-            integrityError = e;
-          }
-          // 当前更新源失败：继续尝试下一个候选（镜像 / 官方）
-        }
-      }
+        },
+      });
 
       if (seq !== downloadSeq) {
         return;
       }
-      const tried =
-        candidates.length > 1 ? `（已尝试 ${candidates.length} 个更新源）` : '';
+      if (outcome.status === 'success' || outcome.status === 'cancelled') {
+        return;
+      }
+      const cur = get();
+      const resumable = !!outcome.resumable && cur.downloaded > 0;
       set({
         phase: 'error',
-        error: `${errorText(
-          integrityError ?? lastError,
-          '下载更新失败，请检查网络后重试',
-        )}${tried}`,
+        error: outcome.error ?? '下载更新失败，请检查网络后重试',
         downloadSource: null,
+        resumable,
+        resumableVersion: resumable ? latest.version : null,
       });
     },
 
@@ -371,7 +387,7 @@ export const useUpdateStore = create<UpdateState>()((set, get) => {
       if (get().phase !== 'downloading') {
         return;
       }
-      // 先让在途下载的回调失效，再通知原生断开连接
+      // 先让在途下载的回调失效，再通知原生断开连接并清理半成品
       downloadSeq++;
       await cancelApkDownload();
       set({
@@ -382,6 +398,8 @@ export const useUpdateStore = create<UpdateState>()((set, get) => {
         apkPath: null,
         downloadSource: null,
         error: null,
+        resumable: false,
+        resumableVersion: null,
       });
     },
 

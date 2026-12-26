@@ -325,13 +325,19 @@ describe('解析 releases.atom', () => {
 type MockReply = { status?: number; body: string };
 
 function installFetch(
-  handler: (url: string, init: Record<string, unknown> | undefined) => MockReply,
+  handler: (
+    url: string,
+    init: Record<string, unknown> | undefined,
+    signal: AbortSignal | undefined,
+  ) => MockReply | Promise<MockReply>,
 ) {
   const fn = jest.fn(
     async (input: unknown, init?: Record<string, unknown>) => {
       const url =
         typeof input === 'string' ? input : String((input as { url?: string })?.url ?? input);
-      const reply = handler(url, init);
+      const signal =
+        init && init.signal instanceof AbortSignal ? init.signal : undefined;
+      const reply = await handler(url, init, signal);
       const status = reply.status ?? 200;
       return {
         ok: status >= 200 && status < 300,
@@ -342,6 +348,50 @@ function installFetch(
   );
   globalThis.fetch = fn as unknown as typeof fetch;
   return fn;
+}
+
+function abortError(): Error {
+  const error = new Error('Aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
+function delayedReply(
+  ms: number,
+  reply: MockReply,
+  signal?: AbortSignal,
+): Promise<MockReply> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve(reply);
+    }, ms);
+    const onAbort = () => {
+      cleanup();
+      reject(abortError());
+    };
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function hangReply(signal?: AbortSignal): Promise<MockReply> {
+  return new Promise((_resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    signal?.addEventListener('abort', () => reject(abortError()), {
+      once: true,
+    });
+  });
 }
 
 function apiPayload(overrides: Record<string, unknown> = {}) {
@@ -376,20 +426,29 @@ describe('checkForUpdate 请求 GitHub / 镜像', () => {
   const originalFetch = globalThis.fetch;
   const API_T = `${API_URL}?_=t`;
   const ATOM_T = `${ATOM_URL}?_=t`;
+  const MIRROR = 'https://my.mirror/';
+  const MIRROR_API = `${MIRROR}${API_T}`;
+  const MIRROR_ATOM = `${MIRROR}${ATOM_T}`;
+  const FAST = {
+    cacheNonce: 't',
+    timeoutMs: 800,
+    hedgeDelayMs: 30,
+    mirrorGraceMs: 60,
+  };
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
     jest.restoreAllMocks();
   });
 
-  test('仅官方：API 成功时携带正确请求头', async () => {
+  test('仅官方：API 成功时携带正确请求头且不触发 Atom', async () => {
     const fn = installFetch(url => {
       expect(url).toBe(API_T);
       return { status: 200, body: apiPayload() };
     });
     const result = await checkForUpdate('1.1.0', {
       sourceMode: 'official',
-      cacheNonce: 't',
+      ...FAST,
     });
     expect(result.currentVersion).toBe('1.1.0');
     expect(result.latest.version).toBe('1.2.0');
@@ -407,7 +466,7 @@ describe('checkForUpdate 请求 GitHub / 镜像', () => {
     expect(headers['X-GitHub-Api-Version']).toBe('2022-11-28');
   });
 
-  test('仅官方：API 被限流时回退 releases.atom', async () => {
+  test('仅官方：API 被限流时立即启动 releases.atom', async () => {
     const fn = installFetch(url => {
       if (url === API_T) {
         return { status: 403, body: '{"message":"API rate limit exceeded"}' };
@@ -415,11 +474,11 @@ describe('checkForUpdate 请求 GitHub / 镜像', () => {
       if (url === ATOM_T) {
         return { status: 200, body: ATOM_OK };
       }
-      return { status: 404, body: 'not found' };
+      return { status: 500, body: '' };
     });
     const result = await checkForUpdate('1.1.0', {
       sourceMode: 'official',
-      cacheNonce: 't',
+      ...FAST,
     });
     expect(result.newer).toBe(true);
     expect(result.hasUpdate).toBe(true);
@@ -428,100 +487,233 @@ describe('checkForUpdate 请求 GitHub / 镜像', () => {
     expect(result.via).toBe('official');
     expect(result.sourceLabel).toBe('GitHub 官方');
     expect(fn).toHaveBeenCalledTimes(2);
-    expect(fn.mock.calls[1][0]).toBe(ATOM_T);
-  });
-
-  test('自动：官方 API 失败后先走官方 Atom，不请求镜像', async () => {
-    const fn = installFetch(url =>
-      url === API_T
-        ? { status: 403, body: '' }
-        : url === ATOM_T
-          ? { status: 200, body: ATOM_OK }
-          : { status: 500, body: '' },
-    );
-    const result = await checkForUpdate('1.1.0', {
-      sourceMode: 'auto',
-      customMirror: 'https://my.mirror/',
-      builtInMirrors: ['https://gh-proxy.org/'],
-      cacheNonce: 't',
-    });
-    expect(result.via).toBe('official');
     expect(fn.mock.calls.map(c => c[0])).toEqual([API_T, ATOM_T]);
   });
 
-  test('官方 API 404（尚未发布）直接抛出且不请求镜像', async () => {
-    const fn = installFetch(() => ({
-      status: 404,
-      body: '{"message":"Not Found"}',
-    }));
-    await expect(
-      checkForUpdate('1.1.0', {
-        sourceMode: 'mirror',
-        builtInMirrors: [],
-        cacheNonce: 't',
-      }),
-    ).rejects.toThrow('尚未发布可用版本');
-    expect(fn).toHaveBeenCalledTimes(1);
-  });
-
-  test('仅官方：API 与 Atom 均限流时给出友好提示', async () => {
-    installFetch(() => ({ status: 429, body: 'too many requests' }));
-    await expect(
-      checkForUpdate('1.1.0', { sourceMode: 'official', cacheNonce: 't' }),
-    ).rejects.toThrow('GitHub 接口请求过于频繁，请稍后重试');
-  });
-
-  test('镜像优先：自定义镜像 API 成功时无需访问官方', async () => {
-    const mirrorApi = `https://my.mirror/${API_T}`;
-    const fn = installFetch(url => {
-      if (url === mirrorApi) {
-        return { status: 200, body: apiPayload() };
+  test('仅官方：API 挂起时在对冲延迟后并发 Atom 并成功，随后中止 API', async () => {
+    let apiSignal: AbortSignal | undefined;
+    const fn = installFetch((url, _init, signal) => {
+      if (url === API_T) {
+        apiSignal = signal;
+        return hangReply(signal);
       }
-      return { status: 500, body: '' };
-    });
-    const result = await checkForUpdate('1.1.0', {
-      sourceMode: 'mirror',
-      customMirror: 'https://my.mirror/',
-      builtInMirrors: [],
-      cacheNonce: 't',
-    });
-    expect(result.via).toBe('mirror');
-    expect(result.sourceLabel).toBe('镜像 my.mirror');
-    expect(result.latest.version).toBe('1.2.0');
-    expect(result.hasUpdate).toBe(true);
-    expect(fn).toHaveBeenCalledTimes(1);
-    expect(fn.mock.calls[0][0]).toBe(mirrorApi);
-  });
-
-  test('镜像优先：镜像 API 失败后使用镜像 releases.atom', async () => {
-    const mirrorApi = `https://my.mirror/${API_T}`;
-    const mirrorAtom = `https://my.mirror/${ATOM_T}`;
-    const fn = installFetch(url => {
-      if (url === mirrorApi) {
-        return { status: 403, body: '' };
-      }
-      if (url === mirrorAtom) {
+      if (url === ATOM_T) {
         return { status: 200, body: ATOM_OK };
       }
       return { status: 500, body: '' };
     });
+    const started = Date.now();
+    const result = await checkForUpdate('1.1.0', {
+      sourceMode: 'official',
+      ...FAST,
+    });
+    const elapsed = Date.now() - started;
+    expect(result.via).toBe('official');
+    expect(result.latest.version).toBe('1.2.0');
+    expect(result.latest.apk?.downloadUrl).toBe(DIRECT_APK_URL);
+    expect(fn.mock.calls.map(c => c[0])).toEqual([API_T, ATOM_T]);
+    expect(elapsed).toBeGreaterThanOrEqual(20);
+    expect(elapsed).toBeLessThan(500);
+    expect(apiSignal?.aborted).toBe(true);
+  });
+
+  test('自动：官方成功立即返回，不等待卡住的镜像', async () => {
+    const signals: AbortSignal[] = [];
+    const fn = installFetch((url, _init, signal) => {
+      if (url.startsWith(MIRROR)) {
+        if (signal) {
+          signals.push(signal);
+        }
+        return hangReply(signal);
+      }
+      if (url === API_T) {
+        return delayedReply(10, { status: 200, body: apiPayload() }, signal);
+      }
+      return { status: 500, body: '' };
+    });
+    const started = Date.now();
+    const result = await checkForUpdate('1.1.0', {
+      sourceMode: 'auto',
+      customMirror: MIRROR,
+      builtInMirrors: [],
+      ...FAST,
+      mirrorGraceMs: 400,
+    });
+    expect(result.via).toBe('official');
+    expect(result.sourceLabel).toBe('GitHub 官方');
+    expect(Date.now() - started).toBeLessThan(250);
+    expect(fn.mock.calls.map(c => c[0])).toContain(MIRROR_API);
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals.every(s => s.aborted)).toBe(true);
+  });
+
+  test('自动：官方 API 与 Atom 都失败后使用镜像结果', async () => {
+    const fn = installFetch((url, _init, signal) => {
+      if (url === API_T) {
+        return { status: 403, body: '' };
+      }
+      if (url === ATOM_T) {
+        return { status: 500, body: '' };
+      }
+      if (url === MIRROR_API) {
+        return delayedReply(15, { status: 200, body: apiPayload() }, signal);
+      }
+      return { status: 500, body: '' };
+    });
+    const result = await checkForUpdate('1.1.0', {
+      sourceMode: 'auto',
+      customMirror: MIRROR,
+      builtInMirrors: [],
+      ...FAST,
+      hedgeDelayMs: 100,
+    });
+    expect(result.via).toBe('mirror');
+    expect(result.sourceLabel).toBe('镜像 my.mirror');
+    const urls = fn.mock.calls.map(c => c[0]);
+    expect(urls).toEqual(
+      expect.arrayContaining([API_T, ATOM_T, MIRROR_API]),
+    );
+    expect(urls).not.toContain(MIRROR_ATOM);
+  });
+
+  test('镜像优先：镜像先成功时使用镜像并中止官方请求', async () => {
+    let officialSignal: AbortSignal | undefined;
+    const fn = installFetch((url, _init, signal) => {
+      if (url === MIRROR_API) {
+        return delayedReply(10, { status: 200, body: apiPayload() }, signal);
+      }
+      if (url === API_T) {
+        officialSignal = signal;
+        return hangReply(signal);
+      }
+      return { status: 500, body: '' };
+    });
     const result = await checkForUpdate('1.1.0', {
       sourceMode: 'mirror',
-      customMirror: 'https://my.mirror/',
+      customMirror: MIRROR,
       builtInMirrors: [],
-      cacheNonce: 't',
+      ...FAST,
+      mirrorGraceMs: 400,
+    });
+    expect(result.via).toBe('mirror');
+    expect(result.sourceLabel).toBe('镜像 my.mirror');
+    expect(result.latest.version).toBe('1.2.0');
+    expect(fn.mock.calls.map(c => c[0])).toEqual([MIRROR_API, API_T]);
+    expect(officialSignal?.aborted).toBe(true);
+  });
+
+  test('镜像优先：镜像 API 失败后立即改用镜像 Atom', async () => {
+    const fn = installFetch((url, _init, signal) => {
+      if (url === MIRROR_API) {
+        return { status: 403, body: '' };
+      }
+      if (url === MIRROR_ATOM) {
+        return { status: 200, body: ATOM_OK };
+      }
+      if (url === API_T) {
+        return hangReply(signal);
+      }
+      return { status: 500, body: '' };
+    });
+    const result = await checkForUpdate('1.1.0', {
+      sourceMode: 'mirror',
+      customMirror: MIRROR,
+      builtInMirrors: [],
+      ...FAST,
+      mirrorGraceMs: 400,
     });
     expect(result.via).toBe('mirror');
     expect(result.sourceLabel).toBe('镜像 my.mirror');
     expect(result.latest.notes).toContain('更新说明');
-    expect(fn.mock.calls.map(c => c[0])).toEqual([mirrorApi, mirrorAtom]);
+    const urls = fn.mock.calls.map(c => c[0]);
+    expect(urls).toEqual(
+      expect.arrayContaining([MIRROR_API, MIRROR_ATOM, API_T]),
+    );
+  });
+
+  test('镜像优先：官方先成功但镜像在宽限窗口内成功 → 用镜像', async () => {
+    const fn = installFetch((url, _init, signal) => {
+      if (url === API_T) {
+        return delayedReply(5, { status: 200, body: apiPayload() }, signal);
+      }
+      if (url === MIRROR_API) {
+        return delayedReply(35, { status: 200, body: apiPayload() }, signal);
+      }
+      return { status: 500, body: '' };
+    });
+    const started = Date.now();
+    const result = await checkForUpdate('1.1.0', {
+      sourceMode: 'mirror',
+      customMirror: MIRROR,
+      builtInMirrors: [],
+      ...FAST,
+      hedgeDelayMs: 200,
+      mirrorGraceMs: 300,
+      timeoutMs: 1000,
+    });
+    expect(result.via).toBe('mirror');
+    expect(result.sourceLabel).toBe('镜像 my.mirror');
+    expect(Date.now() - started).toBeGreaterThanOrEqual(30);
+    expect(fn.mock.calls.map(c => c[0])).toEqual([MIRROR_API, API_T]);
+  });
+
+  test('镜像优先：官方先成功且镜像超过宽限仍未返回 → 返回官方并中止镜像', async () => {
+    const mirrorSignals: AbortSignal[] = [];
+    installFetch((url, _init, signal) => {
+      if (url === API_T) {
+        return { status: 200, body: apiPayload() };
+      }
+      if (url.startsWith(MIRROR)) {
+        if (signal) {
+          mirrorSignals.push(signal);
+        }
+        return hangReply(signal);
+      }
+      return { status: 500, body: '' };
+    });
+    const started = Date.now();
+    const result = await checkForUpdate('1.1.0', {
+      sourceMode: 'mirror',
+      customMirror: MIRROR,
+      builtInMirrors: [],
+      ...FAST,
+      mirrorGraceMs: 50,
+      timeoutMs: 2000,
+    });
+    const elapsed = Date.now() - started;
+    expect(result.via).toBe('official');
+    expect(result.sourceLabel).toBe('GitHub 官方');
+    expect(elapsed).toBeGreaterThanOrEqual(35);
+    expect(elapsed).toBeLessThan(500);
+    expect(mirrorSignals.length).toBeGreaterThan(0);
+    expect(mirrorSignals.every(s => s.aborted)).toBe(true);
+  });
+
+  test('镜像优先：官方失败时继续等待镜像慢成功', async () => {
+    installFetch((url, _init, signal) => {
+      if (url === API_T || url === ATOM_T) {
+        return { status: 500, body: '' };
+      }
+      if (url === MIRROR_API) {
+        return delayedReply(60, { status: 200, body: apiPayload() }, signal);
+      }
+      return { status: 500, body: '' };
+    });
+    const started = Date.now();
+    const result = await checkForUpdate('1.1.0', {
+      sourceMode: 'mirror',
+      customMirror: MIRROR,
+      builtInMirrors: [],
+      ...FAST,
+      hedgeDelayMs: 200,
+      mirrorGraceMs: 30,
+    });
+    expect(result.via).toBe('mirror');
+    expect(Date.now() - started).toBeGreaterThanOrEqual(45);
   });
 
   test('镜像优先：镜像全部失败时回退官方 API', async () => {
     const fn = installFetch(url => {
-      if (url.startsWith('https://my.mirror/')) {
-        return { status: 500, body: '' };
-      }
       if (url === API_T) {
         return { status: 200, body: apiPayload() };
       }
@@ -529,23 +721,32 @@ describe('checkForUpdate 请求 GitHub / 镜像', () => {
     });
     const result = await checkForUpdate('1.1.0', {
       sourceMode: 'mirror',
-      customMirror: 'https://my.mirror/',
-      builtInMirrors: [],
-      cacheNonce: 't',
+      customMirror: MIRROR,
+      builtInMirrors: ['https://gh-proxy.org/'],
+      ...FAST,
     });
     expect(result.via).toBe('official');
     expect(result.sourceLabel).toBe('GitHub 官方');
-    expect(fn.mock.calls.map(c => c[0])).toEqual([
-      `https://my.mirror/${API_T}`,
-      `https://my.mirror/${ATOM_T}`,
-      API_T,
-    ]);
+    const urls = fn.mock.calls.map(c => c[0]);
+    expect(urls).toEqual(
+      expect.arrayContaining([
+        MIRROR_API,
+        MIRROR_ATOM,
+        `https://gh-proxy.org/${API_T}`,
+        `https://gh-proxy.org/${ATOM_T}`,
+        API_T,
+      ]),
+    );
+    expect(urls).not.toContain(ATOM_T);
   });
 
   test('镜像优先：无效自定义镜像被跳过，直接使用内置镜像', async () => {
-    const fn = installFetch(url => {
-      if (url.startsWith('https://gh-proxy.org/')) {
+    const fn = installFetch((url, _init, signal) => {
+      if (url === `https://gh-proxy.org/${API_T}`) {
         return { status: 200, body: apiPayload() };
+      }
+      if (url === API_T) {
+        return hangReply(signal);
       }
       return { status: 500, body: '' };
     });
@@ -553,12 +754,118 @@ describe('checkForUpdate 请求 GitHub / 镜像', () => {
       sourceMode: 'mirror',
       customMirror: 'http://bad-mirror.example/',
       builtInMirrors: ['https://gh-proxy.org/'],
-      cacheNonce: 't',
+      ...FAST,
     });
     expect(result.via).toBe('mirror');
     expect(result.sourceLabel).toBe('镜像 gh-proxy.org');
-    expect(fn).toHaveBeenCalledTimes(1);
-    expect(fn.mock.calls[0][0]).toBe(`https://gh-proxy.org/${API_T}`);
+    const urls = fn.mock.calls.map(c => String(c[0]));
+    expect(urls).toContain(`https://gh-proxy.org/${API_T}`);
+    expect(urls.some(u => u.includes('bad-mirror'))).toBe(false);
+    expect(
+      fn.mock.calls.every(
+        c => c[0] === `https://gh-proxy.org/${API_T}` || c[0] === API_T,
+      ),
+    ).toBe(true);
+  });
+
+  test('官方 API 404（尚未发布）立即抛出并中止镜像请求', async () => {
+    let mirrorSignal: AbortSignal | undefined;
+    const fn = installFetch((url, _init, signal) => {
+      if (url === API_T) {
+        return { status: 404, body: '{"message":"Not Found"}' };
+      }
+      if (url === `https://slow.mirror/${API_T}`) {
+        mirrorSignal = signal;
+        return hangReply(signal);
+      }
+      return { status: 500, body: '' };
+    });
+    const started = Date.now();
+    await expect(
+      checkForUpdate('1.1.0', {
+        sourceMode: 'mirror',
+        builtInMirrors: ['https://slow.mirror/'],
+        ...FAST,
+        timeoutMs: 2000,
+      }),
+    ).rejects.toThrow('尚未发布可用版本');
+    expect(Date.now() - started).toBeLessThan(300);
+    expect(mirrorSignal?.aborted).toBe(true);
+    const urls = fn.mock.calls.map(c => c[0]);
+    expect(urls).toContain(API_T);
+    expect(urls).toContain(`https://slow.mirror/${API_T}`);
+  });
+
+  test('仅官方：API 与 Atom 均限流时给出友好提示', async () => {
+    const fn = installFetch(() => ({ status: 429, body: 'too many requests' }));
+    await expect(
+      checkForUpdate('1.1.0', { sourceMode: 'official', ...FAST }),
+    ).rejects.toThrow('GitHub 接口请求过于频繁，请稍后重试');
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  test('全部失败：超时给出超时提示', async () => {
+    installFetch((_url, _init, signal) => hangReply(signal));
+    await expect(
+      checkForUpdate('1.1.0', {
+        sourceMode: 'official',
+        cacheNonce: 't',
+        timeoutMs: 60,
+        hedgeDelayMs: 500,
+      }),
+    ).rejects.toThrow('检查更新超时，请检查网络后重试');
+  });
+
+  test('全部失败：所有来源返回 500 时给出通用网络提示', async () => {
+    installFetch(() => ({ status: 500, body: '' }));
+    await expect(
+      checkForUpdate('1.1.0', {
+        sourceMode: 'mirror',
+        customMirror: MIRROR,
+        builtInMirrors: [],
+        ...FAST,
+      }),
+    ).rejects.toThrow('无法连接 GitHub，请检查网络后重试');
+  });
+
+  test('外部取消：中止所有在途请求并返回「请求已取消」', async () => {
+    const signals: AbortSignal[] = [];
+    installFetch((_url, _init, signal) => {
+      if (signal) {
+        signals.push(signal);
+      }
+      return hangReply(signal);
+    });
+    const controller = new AbortController();
+    const pending = checkForUpdate(
+      '1.1.0',
+      {
+        sourceMode: 'mirror',
+        customMirror: MIRROR,
+        builtInMirrors: [],
+        ...FAST,
+        timeoutMs: 2000,
+      },
+      controller.signal,
+    );
+    setTimeout(() => controller.abort(), 20);
+    await expect(pending).rejects.toThrow('请求已取消');
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals.every(s => s.aborted)).toBe(true);
+  });
+
+  test('已取消的 signal 不发起任何请求', async () => {
+    const fn = installFetch(() => ({ status: 200, body: apiPayload() }));
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      checkForUpdate(
+        '1.1.0',
+        { sourceMode: 'official', ...FAST },
+        controller.signal,
+      ),
+    ).rejects.toThrow('请求已取消');
+    expect(fn).not.toHaveBeenCalled();
   });
 
   test('版本相同 / 更低时无需更新', async () => {
@@ -568,7 +875,7 @@ describe('checkForUpdate 请求 GitHub / 镜像', () => {
     }));
     const result = await checkForUpdate('1.1.0', {
       sourceMode: 'official',
-      cacheNonce: 't',
+      ...FAST,
     });
     expect(result.newer).toBe(false);
     expect(result.hasUpdate).toBe(false);
@@ -581,7 +888,7 @@ describe('checkForUpdate 请求 GitHub / 镜像', () => {
     }));
     const result = await checkForUpdate('1.1.0', {
       sourceMode: 'official',
-      cacheNonce: 't',
+      ...FAST,
     });
     expect(result.newer).toBe(true);
     expect(result.hasUpdate).toBe(false);

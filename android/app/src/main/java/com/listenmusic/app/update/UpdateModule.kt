@@ -14,6 +14,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.io.File
@@ -94,24 +95,45 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
-  fun downloadApk(url: String, fileName: String, promise: Promise) {
+  fun downloadApk(url: String, fileName: String, options: ReadableMap?, promise: Promise) {
     val trimmed = url.trim()
     if (!trimmed.startsWith("https://")) {
       promise.reject("DOWNLOAD_FAILED", "更新地址无效，仅支持 HTTPS 下载")
       return
     }
     val safeName = sanitizeFileName(fileName)
+    val resume = try {
+      options != null && options.hasKey("resume") && !options.isNull("resume") && options.getBoolean("resume")
+    } catch (_: Throwable) {
+      false
+    }
+    val expectedVersionName = try {
+      if (options != null && options.hasKey("expectedVersionName") && !options.isNull("expectedVersionName")) {
+        options.getString("expectedVersionName")?.trim().orEmpty()
+      } else {
+        ""
+      }
+    } catch (_: Throwable) {
+      ""
+    }
+    val downloadOptions = DownloadOptions(resume, expectedVersionName)
     val myGen = generation.incrementAndGet()
     currentGen = myGen
     ioExecutor.execute {
       try {
-        val result = doDownload(trimmed, safeName, myGen)
+        val result = doDownload(trimmed, safeName, myGen, downloadOptions)
         promise.resolve(result)
       } catch (e: Throwable) {
         if (currentGen != myGen || e is DownloadCancelledException) {
           promise.reject("DOWNLOAD_CANCELLED", "已取消下载")
         } else {
-          promise.reject("DOWNLOAD_FAILED", friendlyDownloadError(e), e)
+          val code = when (e) {
+            is ArchiveValidationException -> "DOWNLOAD_INVALID_ARCHIVE"
+            is HttpStatusException -> "DOWNLOAD_HTTP_FAILED"
+            is IOException -> "DOWNLOAD_NETWORK_FAILED"
+            else -> "DOWNLOAD_FAILED"
+          }
+          promise.reject(code, friendlyDownloadError(e), e)
         }
       } finally {
         if (currentGen == myGen) {
@@ -129,6 +151,10 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
       connection?.disconnect()
     } catch (_: Throwable) {
       // ignore
+    }
+    // 清理放到同一 IO 线程末尾：若下载线程仍在收尾，会在其退出后删除 .part 与半成品
+    ioExecutor.execute {
+      clearUpdateFiles()
     }
     promise.resolve(true)
   }
@@ -272,30 +298,46 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
    * 校验下载的安装包：
    * 1. 包名必须是本应用；
    * 2. versionCode 必须高于当前安装版本（否则无法覆盖升级）；
-   * 3. 签名证书必须与当前应用一致（镜像可能被篡改）。
+   * 3. 签名证书必须与当前应用一致（镜像可能被篡改）；
+   * 4. 若提供 expectedVersionName，versionName 必须与 Release 版本一致。
    */
-  private fun validateArchive(file: File): ArchiveCheck {
+  private fun validateArchive(file: File, expectedVersionName: String = ""): ArchiveCheck {
     val archive = archivePackageInfo(file.absolutePath, withSignatures = true)
-        ?: throw IOException("下载的文件不是有效的安装包")
+        ?: throw ArchiveValidationException("下载的文件不是有效的安装包")
     if (archive.packageName != reactContext.packageName) {
-      throw IOException("下载的文件不是有效的「听歌」安装包")
+      throw ArchiveValidationException("下载的文件不是有效的「听歌」安装包")
     }
     val archiveVersionCode = versionCodeOf(archive)
     val currentVersionCode = versionCodeOf(readPackageInfo())
     if (archiveVersionCode <= currentVersionCode) {
-      throw IOException("安装包版本不高于当前版本，已中止更新")
+      throw ArchiveValidationException("安装包版本不高于当前版本，已中止更新")
     }
     val archiveDigests = signatureDigests(archive)
     val currentDigests = signatureDigests(installedPackageInfo(withSignatures = true))
     if (archiveDigests.isEmpty() ||
         currentDigests.isEmpty() ||
         archiveDigests.none { it in currentDigests }) {
-      throw IOException("安装包签名与当前应用不一致，已拒绝安装")
+      throw ArchiveValidationException("安装包签名与当前应用不一致，已拒绝安装")
     }
-    return ArchiveCheck(archive.versionName ?: "", archiveVersionCode)
+    val versionName = (archive.versionName ?: "").trim()
+    if (expectedVersionName.isNotEmpty() && versionName != expectedVersionName) {
+      val shown = versionName.ifEmpty { "未知" }
+      throw ArchiveValidationException(
+          "安装包版本 v$shown 与发布版本 v$expectedVersionName 不一致，已拒绝安装")
+    }
+    return ArchiveCheck(versionName, archiveVersionCode)
   }
 
   private fun updatesDir(): File = File(reactContext.filesDir, "updates").apply { mkdirs() }
+
+  /** 删除 updatesDir 下的全部文件（安装包、.part 与残留）；调用方需在 IO 线程执行。 */
+  private fun clearUpdateFiles() {
+    try {
+      updatesDir().listFiles()?.forEach { f -> if (f.isFile) f.delete() }
+    } catch (_: Throwable) {
+      // ignore
+    }
+  }
 
   private fun sanitizeFileName(raw: String): String {
     val base = raw.trim().substringAfterLast('/').substringAfterLast('\\')
@@ -329,7 +371,11 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
     }
   }
 
-  private fun openFollowingRedirects(rawUrl: String, myGen: Long): HttpURLConnection {
+  private fun openFollowingRedirects(
+      rawUrl: String,
+      myGen: Long,
+      rangeStart: Long = 0L,
+  ): HttpURLConnection {
     var currentUrl = rawUrl
     var redirects = 0
     while (true) {
@@ -337,13 +383,27 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
       val connection = (URL(currentUrl).openConnection() as? HttpURLConnection)
           ?: throw IOException("无效的下载地址")
       connection.instanceFollowRedirects = false
-      connection.connectTimeout = 15_000
-      connection.readTimeout = 30_000
+      connection.connectTimeout = CONNECT_TIMEOUT_MS
+      connection.readTimeout = READ_TIMEOUT_MS
       connection.requestMethod = "GET"
       connection.setRequestProperty("User-Agent", "listen-music-android")
       connection.setRequestProperty("Accept", "application/octet-stream")
+      // 关闭透明压缩，保证 Range 偏移与实际写入字节一致
+      connection.setRequestProperty("Accept-Encoding", "identity")
+      if (rangeStart > 0L) {
+        connection.setRequestProperty("Range", "bytes=$rangeStart-")
+      }
       activeConnection = connection
-      val code = connection.responseCode
+      val code = try {
+        connection.responseCode
+      } catch (e: Throwable) {
+        try {
+          connection.disconnect()
+        } catch (_: Throwable) {
+          // ignore
+        }
+        throw e
+      }
       if (code == HttpURLConnection.HTTP_MOVED_PERM ||
           code == HttpURLConnection.HTTP_MOVED_TEMP ||
           code == HttpURLConnection.HTTP_SEE_OTHER ||
@@ -365,28 +425,131 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
         currentUrl = next
         continue
       }
-      if (code != HttpURLConnection.HTTP_OK) {
-        connection.disconnect()
-        activeConnection = null
-        throw IOException(httpErrorMessage(code))
-      }
       return connection
     }
   }
 
-  private fun doDownload(rawUrl: String, fileName: String, myGen: Long): WritableMap {
+  private data class ContentRange(val start: Long, val end: Long, val total: Long?)
+
+  /** 解析 Content-Range：`bytes <start>-<end>/<total|*>`，非法返回 null。 */
+  private fun parseContentRange(value: String): ContentRange? {
+    val match = Regex("^bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)$", RegexOption.IGNORE_CASE)
+        .find(value.trim()) ?: return null
+    val start = match.groupValues[1].toLongOrNull() ?: return null
+    val end = match.groupValues[2].toLongOrNull() ?: return null
+    val totalText = match.groupValues[3]
+    val total = if (totalText == "*") null else (totalText.toLongOrNull() ?: return null)
+    if (end < start) {
+      return null
+    }
+    if (total != null && end >= total) {
+      return null
+    }
+    return ContentRange(start, end, total)
+  }
+
+  private fun doDownload(
+      rawUrl: String,
+      fileName: String,
+      myGen: Long,
+      options: DownloadOptions,
+  ): WritableMap {
     val dir = updatesDir()
-    // 清理上一次遗留的安装包 / 半成品
-    dir.listFiles()?.forEach { f -> if (f.isFile) f.delete() }
     val partFile = File(dir, "$fileName.part")
     val targetFile = File(dir, fileName)
+    // 仅保留当前版本允许续传的 .part，清理其它版本残留与旧安装包
+    dir.listFiles()?.forEach { f ->
+      if (f.isFile) {
+        val keep = options.resume && f.name == partFile.name
+        if (!keep) {
+          f.delete()
+        }
+      }
+    }
+    if (targetFile.exists()) {
+      targetFile.delete()
+    }
+    val canResume = options.resume && partFile.isFile && partFile.length() > 0L
+    return try {
+      performDownload(rawUrl, partFile, targetFile, myGen, options, canResume)
+    } catch (e: Throwable) {
+      if (e is DownloadCancelledException || currentGen != myGen) {
+        partFile.delete()
+        targetFile.delete()
+        throw e
+      }
+      if (e is ArchiveValidationException && canResume) {
+        // 续传片段可能已损坏：删除后对同一来源全量重试一次
+        partFile.delete()
+        targetFile.delete()
+        try {
+          return performDownload(rawUrl, partFile, targetFile, myGen, options, false)
+        } catch (e2: Throwable) {
+          if (e2 is DownloadCancelledException || currentGen != myGen) {
+            partFile.delete()
+            targetFile.delete()
+          }
+          throw e2
+        }
+      }
+      throw e
+    }
+  }
 
-    val connection = openFollowingRedirects(rawUrl, myGen)
-    val total = connection.contentLengthLong.takeIf { it > 0 } ?: -1L
-    var downloaded = 0L
+  private fun performDownload(
+      rawUrl: String,
+      partFile: File,
+      targetFile: File,
+      myGen: Long,
+      options: DownloadOptions,
+      useResume: Boolean,
+  ): WritableMap {
+    val allowResume = useResume && partFile.isFile && partFile.length() > 0L
+    var resumedFrom = if (allowResume) partFile.length() else 0L
+    if (!allowResume) {
+      partFile.delete()
+      resumedFrom = 0L
+    }
+    val connection = openFollowingRedirects(rawUrl, myGen, if (allowResume) resumedFrom else 0L)
+    var downloaded = resumedFrom
+    var total = -1L
+    var append = false
     try {
+      val code = connection.responseCode
+      if (code == 416 && allowResume) {
+        // 片段与服务器不一致：丢弃后全量重下
+        connection.disconnect()
+        partFile.delete()
+        return performDownload(rawUrl, partFile, targetFile, myGen, options, false)
+      }
+      if (code == 206 && allowResume) {
+        val range = parseContentRange(connection.getHeaderField("Content-Range") ?: "")
+        if (range == null || range.start != resumedFrom ||
+            range.total == null || range.total <= resumedFrom ||
+            !partFile.isFile || partFile.length() != resumedFrom) {
+          connection.disconnect()
+          partFile.delete()
+          return performDownload(rawUrl, partFile, targetFile, myGen, options, false)
+        }
+        total = range.total
+        append = true
+      } else if (code == 200) {
+        // 首次下载或服务端忽略 Range：从 0 开始覆盖写入
+        resumedFrom = 0L
+        downloaded = 0L
+        total = connection.contentLengthLong.takeIf { it > 0 } ?: -1L
+        append = false
+      } else if (code == 206) {
+        connection.disconnect()
+        throw IOException("下载服务器响应异常")
+      } else {
+        connection.disconnect()
+        throw HttpStatusException(httpErrorMessage(code), code)
+      }
+
+      emitProgress(downloaded, total, percentOf(downloaded, total))
       connection.inputStream.use { input ->
-        FileOutputStream(partFile).use { output ->
+        FileOutputStream(partFile, append).use { output ->
           val buffer = ByteArray(16 * 1024)
           var lastEmitAt = 0L
           var lastPercent = -2
@@ -398,12 +561,8 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
             }
             output.write(buffer, 0, read)
             downloaded += read
+            val percent = percentOf(downloaded, total)
             val now = System.currentTimeMillis()
-            val percent = if (total > 0) {
-              ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
-            } else {
-              -1
-            }
             if (percent != lastPercent || now - lastEmitAt >= 200L) {
               lastEmitAt = now
               lastPercent = percent
@@ -413,9 +572,6 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
           output.flush()
         }
       }
-    } catch (e: Throwable) {
-      partFile.delete()
-      throw e
     } finally {
       try {
         connection.disconnect()
@@ -430,10 +586,10 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
     checkNotCancelled(myGen)
     if (downloaded <= 0L) {
       partFile.delete()
-      throw IOException("下载的安装包为空")
+      throw ArchiveValidationException("下载的安装包为空")
     }
     if (total > 0 && downloaded != total) {
-      partFile.delete()
+      // 保留 .part：下次重试可继续续传
       throw IOException("安装包下载不完整，请重试")
     }
     if (targetFile.exists()) {
@@ -444,7 +600,7 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
       throw IOException("保存安装包失败")
     }
     val check = try {
-      validateArchive(targetFile)
+      validateArchive(targetFile, options.expectedVersionName)
     } catch (e: Throwable) {
       targetFile.delete()
       throw e
@@ -455,6 +611,14 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
     result.putString("versionName", check.versionName)
     result.putDouble("versionCode", check.versionCode.toDouble())
     return result
+  }
+
+  private fun percentOf(downloaded: Long, total: Long): Int {
+    return if (total > 0) {
+      ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+    } else {
+      -1
+    }
   }
 
   private fun emitProgress(downloaded: Long, total: Long, percent: Int) {
@@ -491,9 +655,18 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
     else -> "下载失败：${e.message ?: "未知错误"}"
   }
 
+  private data class DownloadOptions(val resume: Boolean, val expectedVersionName: String)
+
+  /** 安装包缺失 / 版本 / 签名等校验失败（文件已删除，不应再续传） */
+  private class ArchiveValidationException(message: String) : IOException(message)
+
+  private class HttpStatusException(message: String, val statusCode: Int) : IOException(message)
+
   private class DownloadCancelledException : Exception("已取消下载")
 
   companion object {
     const val EVENT = "ListenMusicUpdateEvent"
+    private const val CONNECT_TIMEOUT_MS = 8_000
+    private const val READ_TIMEOUT_MS = 15_000
   }
 }

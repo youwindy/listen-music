@@ -51,6 +51,7 @@ export default function UpdateModal() {
   const total = useUpdateStore(s => s.total);
   const percent = useUpdateStore(s => s.percent);
   const downloadSource = useUpdateStore(s => s.downloadSource);
+  const resumable = useUpdateStore(s => s.resumable);
   const remindLater = useUpdateStore(s => s.remindLater);
   const skipVersion = useUpdateStore(s => s.skipVersion);
   const startDownload = useUpdateStore(s => s.startDownload);
@@ -148,7 +149,7 @@ export default function UpdateModal() {
                 </Text>
               </View>
               <Text style={styles.body}>
-                安装包正在下载到应用私有目录，完成后会自动校验签名与版本并调起系统安装器。
+                安装包正在下载到应用私有目录，完成后会自动校验签名与版本并调起系统安装器。失败会自动切换更新源，并从已下载的进度继续续传。
                 {downloadSource ? `\n下载源：${downloadSource}（失败会自动尝试其他源）` : ''}
               </Text>
               <View style={styles.actions}>
@@ -216,11 +217,16 @@ export default function UpdateModal() {
               </View>
               <Text style={styles.title}>下载或安装失败</Text>
               <Text style={styles.body}>{error || '请稍后重试'}</Text>
+              {resumable && downloaded > 0 ? (
+                <Text style={styles.resumeHint}>
+                  已保留 {formatBytes(downloaded)} 下载进度，点击「继续下载」会从断点续传。
+                </Text>
+              ) : null}
               <View style={styles.actions}>
                 <ActionButton label="关闭" onPress={closeModal} />
                 {apk ? (
                   <ActionButton
-                    label="重试"
+                    label={resumable && downloaded > 0 ? '继续下载' : '重试'}
                     kind="primary"
                     onPress={() => {
                       retryInstall();
@@ -310,6 +316,12 @@ const styles = StyleSheet.create({
   },
   warn: {
     color: colors.warning,
+    fontSize: 12,
+    lineHeight: 18,
+    marginBottom: spacing.md,
+  },
+  resumeHint: {
+    color: colors.accent,
     fontSize: 12,
     lineHeight: 18,
     marginBottom: spacing.md,
