@@ -1,0 +1,162 @@
+import { DeviceEventEmitter, NativeModules, Platform } from 'react-native';
+import { APP_VERSION } from '../config';
+
+export interface AppVersionInfo {
+  versionName: string;
+  versionCode: number;
+}
+
+export interface ApkDownloadResult {
+  /** 安装包在本机应用私有目录的绝对路径 */
+  path: string;
+  size: number;
+}
+
+export interface ApkInstallResult {
+  /** Android 8+ 未允许「安装未知应用」时为 true，需要先跳转系统设置授权 */
+  needsPermission: boolean;
+  /** 是否已调起系统安装器 */
+  started: boolean;
+}
+
+export interface UpdateProgressEvent {
+  type: 'progress';
+  downloaded: number;
+  /** 总字节数，未知为 -1 或 0 */
+  total: number;
+  /** 0~100，总长未知时为 -1 */
+  percent: number;
+}
+
+interface NativeAppUpdate {
+  getVersionInfo(): Promise<AppVersionInfo>;
+  canInstallPackages(): Promise<boolean>;
+  openInstallPermissionSettings(): Promise<boolean>;
+  downloadApk(url: string, fileName: string): Promise<ApkDownloadResult>;
+  cancelDownload(): Promise<boolean>;
+  installApk(path: string): Promise<ApkInstallResult>;
+}
+
+const native: NativeAppUpdate | undefined =
+  Platform.OS === 'android' ? NativeModules.AppUpdate : undefined;
+
+/** 与 UpdateModule.EVENT 保持一致 */
+const PROGRESS_EVENT = 'ListenMusicUpdateEvent';
+
+function toError(e: unknown, fallback: string): Error {
+  if (e && typeof e === 'object') {
+    const message = (e as { message?: unknown }).message;
+    if (typeof message === 'string' && message.trim()) {
+      return new Error(message.trim());
+    }
+  }
+  return new Error(fallback);
+}
+
+/** 读取原生 PackageInfo 中的版本信息；原生模块不可用时退回 JS 常量。 */
+export async function getAppVersionInfo(): Promise<AppVersionInfo> {
+  if (!native) {
+    return { versionName: APP_VERSION, versionCode: 0 };
+  }
+  try {
+    const info = await native.getVersionInfo();
+    return {
+      versionName:
+        info && typeof info.versionName === 'string' && info.versionName
+          ? info.versionName
+          : APP_VERSION,
+      versionCode:
+        info && typeof info.versionCode === 'number' ? info.versionCode : 0,
+    };
+  } catch {
+    return { versionName: APP_VERSION, versionCode: 0 };
+  }
+}
+
+/** Android 8+ 是否已允许本应用安装未知来源应用。 */
+export async function canInstallPackages(): Promise<boolean> {
+  if (!native) {
+    return true;
+  }
+  try {
+    return !!(await native.canInstallPackages());
+  } catch {
+    return false;
+  }
+}
+
+/** 打开本应用的「安装未知应用」系统授权页。 */
+export async function openInstallPermissionSettings(): Promise<boolean> {
+  if (!native) {
+    return false;
+  }
+  try {
+    return !!(await native.openInstallPermissionSettings());
+  } catch {
+    return false;
+  }
+}
+
+/** 在后台线程下载 APK 到应用私有目录（仅 HTTPS，跟随重定向并校验包名）。 */
+export async function downloadApk(
+  url: string,
+  fileName: string,
+): Promise<ApkDownloadResult> {
+  if (!native) {
+    throw new Error('当前平台不支持应用内更新');
+  }
+  try {
+    const res = await native.downloadApk(url, fileName);
+    if (!res || typeof res.path !== 'string' || !res.path) {
+      throw new Error('下载完成但未找到安装包');
+    }
+    return {
+      path: res.path,
+      size: typeof res.size === 'number' && res.size > 0 ? res.size : 0,
+    };
+  } catch (e) {
+    throw toError(e, '下载更新失败，请检查网络后重试');
+  }
+}
+
+export async function cancelApkDownload(): Promise<void> {
+  if (!native) {
+    return;
+  }
+  try {
+    await native.cancelDownload();
+  } catch {
+    // 取消失败不影响界面回到待更新状态
+  }
+}
+
+/** 调起系统安装器；返回 needsPermission=true 时需先授权再重试。 */
+export async function installApk(path: string): Promise<ApkInstallResult> {
+  if (!native) {
+    throw new Error('当前平台不支持应用内更新');
+  }
+  try {
+    const res = await native.installApk(path);
+    return {
+      needsPermission: !!res?.needsPermission,
+      started: !!res?.started,
+    };
+  } catch (e) {
+    throw toError(e, '无法调起系统安装器');
+  }
+}
+
+/** 订阅下载进度事件（dispatcher 为 RCTDeviceEventEmitter）。 */
+export function addUpdateProgressListener(
+  handler: (event: UpdateProgressEvent) => void,
+): { remove: () => void } {
+  if (Platform.OS !== 'android') {
+    return { remove: () => {} };
+  }
+  const sub = DeviceEventEmitter.addListener(PROGRESS_EVENT, (raw: unknown) => {
+    if (raw && typeof raw === 'object' && (raw as UpdateProgressEvent).type === 'progress') {
+      handler(raw as UpdateProgressEvent);
+    }
+  });
+  return { remove: () => sub.remove() };
+}

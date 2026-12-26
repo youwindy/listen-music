@@ -1,0 +1,75 @@
+/**
+ * 应用级配置。
+ */
+
+/**
+ * 接口通道：
+ * - auto：搜索优先 QQ 音乐接口，失败时自动回退到网易云公开接口直连；
+ *   播放时 QQ / 网易云拿不到可用地址的歌曲会自动用 B 站同名音频兜底
+ * - qq：仅使用 QQ 音乐接口（搜索 / 歌单 / 播放 / 歌词 / 热歌榜）
+ * - netease：直接请求网易云公开接口
+ * - bilibili：仅使用 B 站公开接口（视频搜索 + 音频流 + 同名歌词匹配）
+ */
+export type ProviderMode = 'auto' | 'qq' | 'netease' | 'bilibili';
+export const DEFAULT_PROVIDER: ProviderMode = 'auto';
+
+/** 公共接口会对默认 UA 返回 503，需要携带浏览器 UA。 */
+export const BROWSER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+/** 底部 Tab 栏基础高度（不含安全区）。 */
+export const TAB_BAR_HEIGHT = 58;
+
+/** QQ 热歌榜的虚拟歌单 ID（由 qq.getHotChart 提供数据）。 */
+export const QQ_HOT_CHART_ID = 'qq_hot';
+
+export interface ChartDef {
+  id: string;
+  name: string;
+  desc: string;
+  color: string;
+  glyph: string;
+}
+
+/** 网易云公开榜单目录（固定使用网易云公开接口加载与播放）。 */
+export const CHARTS: ChartDef[] = [
+  { id: '3778678', name: '热歌榜', desc: '全站最热单曲', color: '#FF6B6B', glyph: '热' },
+  { id: '3779629', name: '新歌榜', desc: '最新上架新歌', color: '#4ECDC4', glyph: '新' },
+  { id: '19723756', name: '飙升榜', desc: '近期飙升最快', color: '#FFB454', glyph: '升' },
+  { id: '2884035', name: '原创榜', desc: '原创音乐人', color: '#A78BFA', glyph: '原' },
+  { id: '991319590', name: '说唱榜', desc: '中文说唱', color: '#60A5FA', glyph: '说' },
+  { id: '1978921795', name: '电音榜', desc: '电子舞曲', color: '#F472B6', glyph: '电' },
+];
+
+/** QQ 音乐热歌榜入口（数据由 src/api/qq.ts 的 getHotChart 提供）。 */
+export const QQ_HOT_CHART: ChartDef = {
+  id: QQ_HOT_CHART_ID,
+  name: 'QQ 热歌榜',
+  desc: 'QQ 音乐最新热歌',
+  color: '#31C27C',
+  glyph: 'Q',
+};
+
+/** 搜索页的热门推荐词。 */
+export const HOT_KEYWORDS = [
+  '周杰伦',
+  '林俊杰',
+  '邓紫棋',
+  '陈奕迅',
+  '薛之谦',
+  '毛不易',
+  '告五人',
+  '周深',
+];
+
+/**
+ * 应用版本号（需与 android/app/build.gradle 的 versionName、package.json 的 version 保持一致；
+ * 运行时优先以原生 PackageInfo.versionName 为准）。
+ */
+export const APP_VERSION = '1.1.0';
+
+/** GitHub 仓库：应用内更新读取其最新 Release。 */
+export const GITHUB_REPO = 'youwindy/listen-music';
+export const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO}`;
+export const RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
+export const UPDATE_USER_AGENT = 'listen-music-android';
