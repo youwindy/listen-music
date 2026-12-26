@@ -158,7 +158,7 @@ $env:JAVA_HOME = "<JDK 17 路径>"   # 例如 D:\env\JDK
 - 产物：`android/app/build/outputs/apk/release/app-release.apk`（默认仅打包 `arm64-v8a`）。
 - 若系统默认 `JAVA_HOME` 指向其他 JDK 版本，可追加 `-Porg.gradle.java.installations.paths=<JDK 17 路径>` 指定编译用 JDK。
 - 网络无法访问 `repo.reactnative.dev` / Maven Central 时，可自行准备 Gradle init script 通过 `--init-script <path>` 指向可用镜像（本仓库不包含环境相关脚本）。
-- 在 x86_64 模拟器上测试 Release 包时追加 `-PreactNativeArchitectures=arm64-v8a,x86_64`（约 16.9 MB），测完请重新构建仅 `arm64-v8a` 的正式包。
+- 在 x86_64 模拟器上测试 Release 包时追加 `-PreactNativeArchitectures=arm64-v8a,x86_64`（约 16.1 MB），测完请重新构建仅 `arm64-v8a` 的正式包。
 - 构建期间不要同时运行 Android 模拟器（16GB 内存机器容易 OOM / Gradle 等待文件锁）。
 
 ## 发布新版本
@@ -184,11 +184,11 @@ $env:JAVA_HOME = "<JDK 17 路径>"   # 例如 D:\env\JDK
 
 ### 体积优化（Release）
 
-- 默认只打包 `arm64-v8a`（`android/gradle.properties` 中 `reactNativeArchitectures=arm64-v8a`；现代 Android 手机均为 arm64，已移除 x86 / x86_64 / armeabi-v7a）。如需在 x86_64 模拟器上安装测试，命令行追加 `-PreactNativeArchitectures=arm64-v8a,x86_64`（约 16.9 MB）。
+- 默认只打包 `arm64-v8a`（`android/gradle.properties` 中 `reactNativeArchitectures=arm64-v8a`；现代 Android 手机均为 arm64，已移除 x86 / x86_64 / armeabi-v7a）。如需在 x86_64 模拟器上安装测试，命令行追加 `-PreactNativeArchitectures=arm64-v8a,x86_64`（约 16.1 MB）。
 - `minifyEnabled` + `shrinkResources`：R8 代码压缩、混淆与资源裁剪（`android/app/proguard-rules.pro` 保留了原生模块与第三方库规则）。
 - `packaging.jniLibs.useLegacyPackaging = true`：`.so` 在 APK 内压缩存储（安装时解压）。
 - 已移除未使用的 `react-native-video` 与模板示例依赖，进一步精简依赖与安装包。
-- 对比：优化前通用包约 72.3 MB → 当前 v1.1.0 正式包 {{APK_SIZE}}（减少约 85%）。
+- 对比：优化前通用包约 72.3 MB → 当前 v1.1.0 正式包 10,392,838 字节（约 9.9 MiB，减少约 86%）。
 
 ## 合规说明
 

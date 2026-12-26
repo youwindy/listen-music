@@ -79,10 +79,10 @@ describe('解析 GitHub Release', () => {
 });
 
 describe('checkForUpdate 请求 GitHub 最新 Release', () => {
-  const originalFetch = global.fetch;
+  const originalFetch = globalThis.fetch;
 
   afterEach(() => {
-    global.fetch = originalFetch;
+    globalThis.fetch = originalFetch;
     jest.restoreAllMocks();
   });
 
@@ -92,7 +92,7 @@ describe('checkForUpdate 请求 GitHub 最新 Release', () => {
       status,
       text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
     });
-    global.fetch = fn as unknown as typeof fetch;
+    globalThis.fetch = fn as unknown as typeof fetch;
     return fn;
   }
 
