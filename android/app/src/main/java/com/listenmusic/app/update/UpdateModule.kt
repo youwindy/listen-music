@@ -159,6 +159,33 @@ class UpdateModule(private val reactContext: ReactApplicationContext) :
     promise.resolve(true)
   }
 
+  /**
+   * 清理 updatesDir 下除指定安装包的 .part 之外的全部文件（旧安装包 / 过期残片）。
+   * 与下载共享同一 IO 线程，调用方应仅在空闲阶段触发。
+   */
+  @ReactMethod
+  fun pruneUpdateFiles(keepPartFileName: String?, promise: Promise) {
+    val keepName = if (keepPartFileName.isNullOrBlank()) {
+      ""
+    } else {
+      sanitizeFileName(keepPartFileName) + ".part"
+    }
+    ioExecutor.execute {
+      var cleaned = false
+      try {
+        updatesDir().listFiles()?.forEach { f ->
+          if (f.isFile && f.name != keepName) {
+            f.delete()
+          }
+        }
+        cleaned = true
+      } catch (_: Throwable) {
+        // 清理失败不影响主流程
+      }
+      promise.resolve(cleaned)
+    }
+  }
+
   @ReactMethod
   fun installApk(path: String, promise: Promise) {
     try {

@@ -35,6 +35,8 @@ export default function PlayerHost() {
   const retriedRef = useRef(false);
   const resolvedSeqRef = useRef(0);
   const hasNativeUrlRef = useRef(false);
+  /** 每次开始新解析 / 停止 / 切歌时递增，在途异步结果只在代号一致时生效 */
+  const playbackTokenRef = useRef(0);
 
   const trackKey = track?.key;
   const trackUrlId = track?.urlId;
@@ -54,16 +56,34 @@ export default function PlayerHost() {
       st.setPlaying(true);
       return;
     }
+    // 真正切换曲目（requestSeq 变化）时立即作废上一首可能仍在途的解析结果；
+    // 列表到底 / 单曲队列的「停住 / 从头播」不切换曲目，不能作废当前解析
+    const seqBefore = st.requestSeq;
     st.next(true);
+    if (usePlayerStore.getState().requestSeq !== seqBefore) {
+      playbackTokenRef.current += 1;
+    }
   };
 
   onNativeActionRef.current = (action: string) => {
     const st = usePlayerStore.getState();
     if (action === 'next') {
+      const seqBefore = st.requestSeq;
       st.next();
+      if (usePlayerStore.getState().requestSeq !== seqBefore) {
+        playbackTokenRef.current += 1;
+      }
     } else if (action === 'prev') {
+      const seqBefore = st.requestSeq;
       st.prev();
+      if (usePlayerStore.getState().requestSeq !== seqBefore) {
+        playbackTokenRef.current += 1;
+      }
     } else if (action === 'stop') {
+      // 停止播放时同时作废在途的地址解析 / 报错重试，避免返回后又把歌播起来
+      playbackTokenRef.current += 1;
+      hasNativeUrlRef.current = false;
+      retriedRef.current = false;
       stopNative();
       st.stop();
     } else if (action === 'play') {
@@ -73,24 +93,40 @@ export default function PlayerHost() {
     }
   };
 
-  onErrorRef.current = (message: string) => {
+  onErrorRef.current = (_message: string) => {
     const st = usePlayerStore.getState();
     const cur = st.index >= 0 ? st.queue[st.index] : undefined;
     if (!cur) {
       return;
     }
+    const token = playbackTokenRef.current;
+    const seq = st.requestSeq;
+    const key = cur.key;
+    const isStale = () => {
+      if (token !== playbackTokenRef.current) {
+        return true;
+      }
+      const now = usePlayerStore.getState();
+      return now.requestSeq !== seq || now.queue[now.index]?.key !== key;
+    };
     const skip = (reason: string) => {
+      if (isStale()) {
+        return;
+      }
+      const now = usePlayerStore.getState();
       failCountRef.current += 1;
       if (
-        st.queue.length > 1 &&
-        failCountRef.current < Math.min(st.queue.length, MAX_AUTO_SKIP)
+        now.queue.length > 1 &&
+        failCountRef.current < Math.min(now.queue.length, MAX_AUTO_SKIP)
       ) {
-        st.setNotice(`《${cur.name}》${reason}，已自动跳过`);
-        st.setPlaying(false);
-        st.next(true);
+        now.setNotice(`《${cur.name}》${reason}，已自动跳过`);
+        now.setLoading(false);
+        now.setPlaying(false);
+        now.next(true);
       } else {
-        st.setError(`《${cur.name}》${reason}`);
-        st.setPlaying(false);
+        now.setError(`《${cur.name}》${reason}`);
+        now.setLoading(false);
+        now.setPlaying(false);
         failCountRef.current = 0;
         hasNativeUrlRef.current = false;
         // 保留通知栏（暂停态 + 重试提示），点播放键会重新走解析 / 重试
@@ -103,6 +139,10 @@ export default function PlayerHost() {
       (async () => {
         try {
           const url = await getSongUrl(cur, 320, true);
+          // 等待期间可能已切歌 / 停止 / 清空队列：丢弃旧请求的结果
+          if (isStale()) {
+            return;
+          }
           if (url) {
             const curState = usePlayerStore.getState();
             const startMs = Math.max(0, Math.round(curState.progress * 1000));
@@ -189,6 +229,8 @@ export default function PlayerHost() {
   // 队列被清空 / 停止（track 不存在）时停止原生服务并移除通知
   useEffect(() => {
     if (!trackKey) {
+      // 作废可能仍在途的地址解析 / 报错重试
+      playbackTokenRef.current += 1;
       hasNativeUrlRef.current = false;
       stopNative();
     }
@@ -202,8 +244,18 @@ export default function PlayerHost() {
       return;
     }
     resolvedSeqRef.current = requestSeq;
+    const token = ++playbackTokenRef.current;
+    const seq = requestSeq;
+    const key = track.key;
 
     let cancelled = false;
+    const isStale = () => {
+      if (cancelled || token !== playbackTokenRef.current) {
+        return true;
+      }
+      const now = usePlayerStore.getState();
+      return now.requestSeq !== seq || now.queue[now.index]?.key !== key;
+    };
     const st = usePlayerStore.getState();
     hasNativeUrlRef.current = false;
     st.setLoading(true);
@@ -225,7 +277,7 @@ export default function PlayerHost() {
     });
 
     const handleUnavailable = (reason: string) => {
-      if (cancelled) {
+      if (isStale()) {
         return;
       }
       const cur = usePlayerStore.getState();
@@ -251,7 +303,7 @@ export default function PlayerHost() {
     (async () => {
       try {
         const url = await getSongUrl(track);
-        if (cancelled) {
+        if (isStale()) {
           return;
         }
         if (url) {
@@ -270,7 +322,7 @@ export default function PlayerHost() {
           handleUnavailable('暂无可用音源');
         }
       } catch (e) {
-        if (cancelled) {
+        if (isStale()) {
           return;
         }
         const cur = usePlayerStore.getState();

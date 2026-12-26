@@ -5,7 +5,7 @@
 - GitHub 仓库：<https://github.com/youwindy/listen-music>
 - 下载最新版：<https://github.com/youwindy/listen-music/releases/latest>
 - 应用名：**听歌** ｜ 包名：`com.listenmusic.app` ｜ React Native 注册名：`ListenMusic`
-- 当前版本：**v1.2.0**（`versionCode 4`）
+- 当前版本：**v1.3.0**（`versionCode 5`）
 - 构建产物：`android/app/build/outputs/apk/release/app-release.apk`
 
 ## 功能
@@ -17,12 +17,12 @@
 - **播放**：播放页（封面 / 进度拖动 / 上一首 / 下一首 / 播放暂停 / 列表循环 / 单曲循环 / 随机 / 顺序）、滚动歌词（点击「词」切换）、收藏
 - **播放列表**：播放页右上角「☰ 数量」进入当前播放队列：查看队列、点歌切换播放、移除单曲（移除当前曲自动接着播下一首）、清空队列；搜索、收藏、最近播放等散列表点单曲不会覆盖现有队列（插入到当前曲目之后并播放），歌单页「播放全部 / 点歌」则把队列替换为整个歌单
 - **收藏**：在「我的 - 收藏」中以歌单样式展示（封面、「我的收藏」、共 N 首、「▶ 播放全部」按钮），「播放全部」按收藏顺序从第一首开始并用收藏列表替换当前队列；点单曲按散列表规则插入当前队列；每行 ♥ 可取消收藏
-- **播放会话保存与续播**：当前队列、曲目、进度、时长、循环 / 随机模式自动保存在本机；下次冷启动 App 恢复为暂停态（显示上次歌曲与进度，不自动播放），按播放键后重新解析地址并从上次进度继续播放；切后台时立即保存一次，清空队列后不再恢复
+- **播放会话保存与续播**：当前队列、曲目、进度、时长、循环 / 随机模式自动保存在本机；下次冷启动 App 恢复为暂停态（显示上次歌曲与进度，不自动播放），按播放键后重新解析地址并从上次进度继续播放；切后台时立即保存一次，清空队列（或移除最后一项）会立即删除持久化会话，不再等防抖写入，清空后不再恢复
 - **迷你播放条**：全局悬浮，显示封面、歌名、歌手、暂停 / 继续、下一首
-- **后台播放**：原生 `MusicPlaybackService` 前台服务内置 `ExoPlayer`（media3），支持后台 / 息屏连续播放、音频焦点与耳机拔出暂停、WakeLock / WifiLock
+- **后台播放**：原生 `MusicPlaybackService` 前台服务内置 `ExoPlayer`（media3），支持后台 / 息屏连续播放、音频焦点与耳机拔出暂停、WakeLock / WifiLock；切歌 / 停止 / 清空队列 / 手动重试时会作废在途的地址解析与报错重试请求（播放令牌 + 请求序号校验），旧地址返回后不会把已停止或已切换的歌曲重新拉起
 - **通知栏 / 锁屏控制**：`MediaSessionCompat` + `MediaStyle` 通知，显示当前歌曲封面、歌名、歌手、进度条，支持上一首 / 播放暂停 / 下一首（与 App 内播放状态双向同步）；Android 13+ 系统媒体卡片与锁屏控制同样生效；获取播放地址失败时通知栏保留当前歌曲（暂停态 + 失败重试提示），点播放键会重新解析当前曲
 - **后台切歌**：播放引擎完全运行在原生服务中，JS 只负责队列与播放地址解析；后台 / 息屏时通知栏点下一首会立即停掉上一首、通知切到新歌，并在后台完成地址解析后直接由原生播放新歌
-- **应用内更新**：启动后按「更新源」静默检查 GitHub 最新 Release（默认镜像优先，内置 `gh-proxy.org` / `gh-proxy.com` / `ghproxy.net` 并支持设置页填写自定义镜像前缀；镜像 / 官方互为备份，检查与下载均支持）；检查更新并发探测镜像与官方（镜像优先带短宽限回退、API 失败或超时自动并发 `releases.atom`）；发现新版本弹窗展示更新日志（稍后 / 跳过此版本 / 立即更新）；应用内下载 APK（显示当前下载源与进度、可取消、失败自动切换源并断点续传）→ 校验包名 / 版本号 / 版本名 / 签名 → 调起系统安装器；Android 8+ 首次需允许「安装未知应用」，授权返回后自动继续安装；设置页「关于」可查看版本号并手动「检查更新」
+- **应用内更新**：启动后按「更新源」静默检查 GitHub 最新 Release（默认镜像优先，内置 `gh-proxy.org` / `gh-proxy.com` / `ghproxy.net` 并支持设置页填写自定义镜像前缀；镜像 / 官方互为备份，检查与下载均支持）；检查更新并发探测镜像与官方（镜像优先带短宽限回退、API 失败或超时自动并发 `releases.atom`）；发现新版本弹窗展示更新日志（稍后 / 跳过此版本 / 立即更新）；「稍后」只在本次运行内抑制同一版本的自动弹窗（下次冷启动或更高版本仍会提醒），「跳过此版本」持久生效；每次检查成功后自动清理更新目录里的旧安装包与过期残片（仅保留当前可更新版本的 `.part` 以便续传）；从后台回到前台且后台停留 ≥60 秒、距上次自动检查 ≥10 分钟、处于空闲且未在检查时静默复查更新（不打扰下载 / 安装权限 / 错误弹窗）；应用内下载 APK（显示当前下载源与进度、可取消、失败自动切换源并断点续传）→ 校验包名 / 版本号 / 版本名 / 签名 → 调起系统安装器；Android 8+ 首次需允许「安装未知应用」，授权返回后自动继续安装；设置页「关于」可查看版本号并手动「检查更新」
 - **图标**：深色圆角方形「听歌」图标（粉色音符 + 声波），含自适应图标（Android 8+）与各密度 PNG
 - **我的**：歌单（已保存歌单的查看 / 添加 / 删除）、收藏（歌单式页面，可播放全部）、最近播放；共三个分段，搜索历史不再放在「我的」中
 - **设置**：接口通道（自动（QQ 优先 + B 站兜底）/ 仅 QQ 音乐 / 仅网易云公开接口 / 仅 B 站）、连通性测试、应用更新（更新源：镜像优先 / 自动 / 仅官方；自定义镜像前缀）、关于（版本号 / 检查更新 / GitHub 仓库链接）
@@ -37,14 +37,16 @@
 | 内置镜像 | `src/config.ts` 的 `GITHUB_MIRROR_PREFIXES`：`https://gh-proxy.org/`、`https://gh-proxy.com/`、`https://ghproxy.net/`（公共镜像可能随时间失效，集中在 config 中便于后续版本替换）；自定义镜像排在内置镜像之前并自动去重。镜像仅用于公开的更新检查与 APK 下载，不携带任何账号 / Token / Cookie |
 | 检查接口 | 官方：`GET https://api.github.com/repos/youwindy/listen-music/releases/latest`（`Accept: application/vnd.github+json`、`X-GitHub-Api-Version: 2022-11-28`，匿名限额 60 次/小时/IP）；失败时回退 `https://github.com/youwindy/listen-music/releases.atom`（解析最新 entry 的 tag / 标题 / 更新说明，按发布约定生成 APK 地址）。镜像候选为 `<镜像前缀><完整 GitHub 地址>`；所有候选附带随机 `_=` 防缓存参数，避免公共镜像 / CDN 返回旧版本。每个来源先发 API，失败或超过 1.2 秒未返回时并发 Atom（组内对冲），整组共享 8 秒总超时且不重试。按策略并发探测：仅官方只查官方；自动 = 官方与镜像同时探测，官方成功立即返回、官方失败用最快镜像；镜像优先 = 镜像与官方同时探测，镜像先成功用镜像，官方先成功时再给镜像 2 秒宽限窗口（窗口内镜像成功仍用镜像，否则返回官方并中止镜像请求），官方失败则继续等镜像。官方 API 404 立即中止其他请求并提示尚未发布可用版本；404 / 403·429（限流）/ 超时 / 数据格式 / 网络错误转换为中文提示 |
 | 版本比较 | `tag_name` 去掉前缀 `v` 后按数字段逐段比较（`1.10.0 > 1.9.0`、`1.2 == 1.2.0`），`-beta.1` 这类预发布版本低于同核心正式版；`versionName` 以原生 `PackageInfo` 为准，读取失败时回退 `APP_VERSION` |
-| 自动检查 | `App.tsx` 等设置与更新存储恢复完成后延迟 1500ms 调 `checkAuto()`，网络失败静默忽略；有新版本且未被标记为「跳过」时弹出更新弹窗（检查来源遵循当前更新源策略） |
-| 稍后 / 跳过 | 「稍后」只关闭本次弹窗；「跳过此版本」把版本号写入 `AsyncStorage` 的 `listenmusic.update.v1`，之后启动不再对该版本自动弹窗，但设置页手动「检查更新」仍会提示，后续更高版本仍会提醒 |
+| 自动检查 | `App.tsx` 等设置与更新存储恢复完成后延迟 1500ms 调 `checkAuto()`，网络失败静默忽略；有新版本且未被「跳过 / 稍后」时弹出更新弹窗（检查来源遵循当前更新源策略） |
+| 回前台复查 | `App.tsx` 记录进入后台的时间；回到前台时，仅当后台停留 ≥60 秒（过滤权限页 / 安装器等短暂失焦）、距上次自动检查（启动或复查）≥10 分钟、`hydrated` 且 `phase === 'idle'` 且未在检查时，才静默调用 `checkAuto()`；下载中 / 等待安装权限 / 安装中 / 错误弹窗 / 提示弹窗均不打扰。等待安装权限时回前台仍优先走安装授权流程 |
+| 稍后 / 跳过 | 「稍后」仅在本次运行内记录 `snoozedVersion`，同一版本的后续自动检查（含回前台复查）不再弹窗，手动「检查更新」、更高版本或下次冷启动后仍会提醒；「跳过此版本」把版本号写入 `AsyncStorage` 的 `listenmusic.update.v1`，之后自动检查不再对该版本弹窗，但设置页手动「检查更新」仍会提示，后续更高版本仍会提醒 |
+| 更新目录清理 | 每次自动 / 手动检查**成功后**调用原生 `pruneUpdateFiles(keepPartFileName)`（单线程 IO 队列，与下载串行）：有新版本且附带 APK 时保留该资产同名 `.part` 供断点续传，删除旧安装包 / 其它版本 `.part` / 过期残片；无更新或无 APK 时传 `null` 全部清理。检查失败、下载 / 安装阶段不触发清理 |
 | 下载 | 按更新源策略生成候选地址并逐个尝试：镜像优先 = 自定义 / 内置镜像 → 官方；自动 = 官方 → 镜像；仅官方 = 官方；候选 URL 附带随机防缓存参数。原生后台线程使用 `HttpURLConnection`，仅允许 HTTPS，手动跟随最多 6 次重定向（重定向目标也必须是 HTTPS），连接超时 8 秒、读取超时 15 秒，请求头 `Accept-Encoding: identity` 保证 Range 偏移准确；APK 保存到 `filesDir/updates/<asset>.apk`（无需存储权限）；进度通过 `ListenMusicUpdateEvent` 上报（约 200ms 或 1% 节流，含续传起点）。失败处理：网络 / HTTP 错误保留同名 `.part`，自动切换下一个候选时携带 `Range: bytes=<已下载>-` 续传（服务端返回 200 忽略 Range、416 或 `Content-Range` 不一致时自动回退全量重下；进程被杀后重新打开 App 再次下载同一版本也会复用 `.part` 续传）；校验失败删除文件后下一个候选全量重下；全部失败才提示错误（校验类错误优先展示，并注明已尝试的更新源数量与保留的已下载进度）。下载弹窗显示当前来源；取消下载立即终止、删除 `.part` 与半成品且不再尝试后续候选；失败后弹窗提供「继续下载」从断点续传 |
 | 安装包校验 | 下载完成及 `installApk` 调起安装器前均校验：包名必须为 `com.listenmusic.app`、APK `versionCode` 必须高于当前安装版本、APK `versionName` 必须与 Release 版本一致（原生 `expectedVersionName` + JS 侧二次校验）、APK 签名证书 SHA-256 必须与当前应用一致（API 28+ 使用 `SigningInfo`，24–27 使用 `signatures`）。校验失败原生删除安装包（及 `.part`）并以 `DOWNLOAD_INVALID_ARCHIVE` 错误码返回，JS 继续尝试其他源；原生错误码区分 `DOWNLOAD_CANCELLED` / `DOWNLOAD_NETWORK_FAILED` / `DOWNLOAD_HTTP_FAILED` / `DOWNLOAD_INVALID_ARCHIVE`；镜像不可信，签名校验确保无法安装被篡改的包 |
 | 安装 | 通过 `androidx.core.content.FileProvider`（authority `${applicationId}.fileprovider`，仅暴露 `filesDir/updates`）生成临时 URI 调起系统安装器（`ACTION_VIEW` + `application/vnd.android.package-archive`） |
 | 安装权限 | Android 8+ 未允许「安装未知应用」时 `installApk` 返回 `needsPermission`，跳转 `ACTION_MANAGE_UNKNOWN_APP_SOURCES`；`AppState` 回到 `active` 后检查 `canRequestPackageInstalls()`，已授权则自动继续安装，否则在权限弹窗中提示 |
 | 签名 | Release 包沿用仓库内的 `android/app/debug.keystore`（默认调试签名），保证后续版本能覆盖升级；若改用其他签名，安装器会提示签名不一致，需要先卸载旧版（会清空本地收藏 / 歌单 / 播放会话），应用内校验也会拒绝签名不一致的安装包 |
-| 发布约定 | Release tag 形如 `v1.2.0`，资产名 `listen-music-v1.2.0.apk`（即 `listen-music-<tag>.apk`）；App 优先识别 Release 附件中第一个 HTTPS `.apk` 文件并以其 `browser_download_url` 下载；Atom 兜底时按上述资产名约定拼接下载地址 |
+| 发布约定 | Release tag 形如 `v1.3.0`，资产名 `listen-music-v1.3.0.apk`（即 `listen-music-<tag>.apk`）；App 优先识别 Release 附件中第一个 HTTPS `.apk` 文件并以其 `browser_download_url` 下载；Atom 兜底时按上述资产名约定拼接下载地址 |
 
 > 公共镜像的可用性 / 速度会随运营情况变化，失效时可在设置页切换为「自动 / 仅官方」或填写自定义镜像前缀；镜像中转方能观察更新请求与下载流量，因此应用会对下载的安装包强制校验签名与版本号，任何非官方签名的包都会被拒绝安装。
 
@@ -102,8 +104,15 @@
 App.tsx                          根组件：导航 + 播放宿主 + 迷你播放条 + 更新弹窗 + 启动逻辑
 index.js                         React Native 入口（注册 ListenMusic）
 app.json / package.json          应用名称、脚本与依赖（仅保留实际使用的包）
-__tests__/update.test.ts         版本比较 / Release 与 Atom 解析 / 镜像前缀 / 候选顺序 / 并发检查与宽限回退 / 格式化 单测
-__tests__/updateDownload.test.ts 下载多源回退 / 续传标记 / 取消 / 错误归并 单测
+.github/workflows/ci.yml         GitHub Actions CI：JS 类型检查 / ESLint / 单测 + Android Release 构建（arm64-v8a）
+__tests__/                       Jest 单元测试（7 个套件 / 194 项）：
+  update.test.ts                 版本比较 / Release 与 Atom 解析 / 镜像前缀 / 候选顺序 / 并发检查与宽限回退
+  updateDownload.test.ts         下载多源回退 / 续传标记 / 取消 / 错误归并
+  lyric.test.ts                  LRC 时间标签解析 / 排序 / 当前行二分与 0.15s 容差
+  format.test.ts                 时长 / 字节 / 歌手 / 日期格式化
+  playerStore.test.ts            播放队列 / 切歌 / 模式 / 随机 / 移除 / 清空 / seek / 会话恢复与防抖持久化 / 清空立即清除会话
+  playerHost.test.tsx            原生事件同步 / 自动跳过 8 首 / 报错强制刷新重试 / 停止·切歌·清空时的在途解析竞态 / 单曲循环 / seek
+  updateStore.test.ts            自动与手动检查 / 稍后与跳过语义 / 回前台复查门槛与冷却 / 清理目录参数 / 安装权限返回 / 进度事件
 src/
   api/                           接口层：http / qq / netease / bilibili / md5 / playlist / update / 统一门面 index
   playback/PlayerHost.tsx        播放控制器（解析地址 → 原生播放；监听原生事件同步 playerStore；重试与自动跳过）
@@ -122,7 +131,7 @@ android/app/src/main/
     MainApplication.kt           RN 宿主、特性开关与原生包注册
     playback/                    MusicPlaybackService（ExoPlayer + MediaSessionCompat + 前台通知）
                                  MusicPlaybackModule / MusicPlaybackPackage / MusicPlaybackState
-    update/                      UpdateModule（版本信息 / 下载 APK 与 Range 续传 / 包名·版本码·版本名·签名校验 / 安装权限 / 调起安装器） / UpdatePackage
+    update/                      UpdateModule（版本信息 / 下载 APK 与 Range 续传 / 包名·版本码·版本名·签名校验 / 安装权限 / 调起安装器 / 清理更新目录旧文件） / UpdatePackage
   res/xml/update_paths.xml       FileProvider 可共享路径（仅 filesDir/updates）
   res/                           图标（mipmap / drawable）、通知图标、字符串与主题
 ```
@@ -139,7 +148,21 @@ android/app/src/main/
 - 解析地址的副标题状态：`prepare` 时显示「正在解析播放地址…」，`play(url)` 后恢复显示歌手；最终失败（超时 / 暂无可用音源 / 播放失败 / 连续 8 首失败）时不停止原生服务，而是通过 `MusicPlayback.setStatus(...)` 在通知栏与媒体卡片显示「… · 点播放重试」，此时点通知栏播放键或 App 内播放键会走 `playerStore.toggle()` → `retry()` 重新解析当前曲；仅在从最近任务划掉应用时才停止服务并移除通知。
 - 会话续播：`playerStore` 把 `queue / index / progress / duration / repeat / shuffle` 持久化到 `AsyncStorage`（`listenmusic.player.v1`：结构 / 模式 / 暂停 / seek 变化合并后 150ms 写入，播放进度每 3s 节流写入，切后台时立即写入）。冷启动 `hydrate()` 后恢复为暂停态（`requestSeq=0`，不自动解析），按播放键走 `toggle() → retry()` 保留进度并触发重新解析，`PlayerHost` 解析到地址后调用 `MusicPlayback.play(url, startMs)`，原生 `ExoPlayer` 在 `prepare()` 后 `seekTo(startMs)` 再播放，实现从上次进度继续。
 - `progress` 事件只在当前曲目已有 `sourceUrl` 时接受，避免切歌瞬间上一首的残留进度污染新歌。
+- 在途解析竞态：`PlayerHost` 用播放令牌（`playbackTokenRef`）与请求序号校验异步结果；切歌（App 内或通知栏）、清空队列、通知栏停止、原生报错后的强制刷新重试期间停止 / 切歌时，旧请求即使晚到也会被丢弃，不会回调 `play(url)` 或覆盖新歌的地址与状态；列表到底停住 / 单曲队列回到开头不会切换曲目，不作废当前解析。
+- 清空会话：`clearQueue()` 与移除最后一项导致的清空会在同一状态变更中立即写入 `null` 删除 `listenmusic.player.v1`，不再等待 150ms 合并防抖，避免「清空后立刻杀进程」冷启动又恢复旧队列。
 - `MainApplication` 在 `loadReactNative` 之后使用 `ReactNativeFeatureFlags.dangerouslyForceOverride` 开启 `keepTimersRunningWhileHostPausedAndroid`，使 App 在后台时 JS 定时器（`AbortController` 超时、重试间隔）继续运行，后台解析播放地址不会挂起。
+
+## 测试与持续集成
+
+- **单元测试**：Jest 共 7 个套件 / 194 项，`npm test -- --ci` 运行；覆盖版本比较、Release 与 Atom 解析、镜像检查并发与宽限回退、下载多源回退与续传标记、LRC 解析、格式化、播放队列与会话持久化、播放宿主事件同步与竞态、更新状态机与回前台复查。
+  - `playerStore.test.ts`：队列 / 点歌 / 上下首 / 随机与单曲循环 / 移除 / 清空 / seek / 冷启动恢复与会话过滤 / 150ms 结构防抖 / 3 秒进度节流 / 清空队列立即写入 `null`。
+  - `playerHost.test.tsx`：mock 原生播放桥与 `getSongUrl`，验证解析→播放→进度 / ready / 暂停同步、通知栏控制、单曲循环、自动跳过 8 首、原生报错先强制刷新重试一次；以及解析途中通知栏停止 / 切歌 / 清空队列 / 报错重试途中停止或切歌时，旧地址返回后不会重新拉起播放。
+  - `updateStore.test.ts`：自动 / 手动检查、稍后与跳过语义、更高版本与冷启动行为、回前台 60 秒停留 / 10 分钟冷却 / 空闲门槛、清理目录参数（保留目标 `.part` 或全清）、安装权限返回与安装器异常、下载进度事件。
+- **静态检查**：`npm run typecheck`（`tsc --noEmit`）与 `npm run lint`（ESLint；当前 0 error，75 条历史 warning 不阻塞 CI）。
+- **GitHub Actions**（`.github/workflows/ci.yml`）：`push main`、`pull_request`、`workflow_dispatch` 触发，两个并行 job：
+  - **JS**：Node 24 → `npm ci` → `npm run typecheck` → `npm run lint` → `npm test -- --ci`。
+  - **Android**：Node 24 + JDK 17（Temurin）+ Android SDK（`platforms;android-37.0`、`build-tools;37.0.0`、`ndk;28.2.13676358`、`cmake;3.22.1`）→ `npm ci` → `chmod +x android/gradlew` 后执行 `./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a` → 通过 `actions/upload-artifact` 上传构建产物 `app-release.apk`（保留 7 天，仅作验证）。
+- CI 只做验证与构建，不创建 tag / GitHub Release；正式发布仍按下方「发布新版本」手动进行。
 
 ## 本地开发
 
@@ -150,7 +173,9 @@ npm install
 npm start            # Metro
 npm run android      # 调试运行（需连接设备 / 模拟器）
 npm run typecheck    # tsc --noEmit
-npm test             # Jest 单元测试（版本比较 / Release 与 Atom 解析 / 镜像并发检查 / 下载多源回退与续传标记）
+npm run lint         # eslint .（0 error；历史 warning 暂不阻塞）
+npm test             # Jest 单元测试（7 个套件 / 194 项）
+npm test -- --ci     # 与 CI 相同的非交互模式
 ```
 
 ## 构建 Release APK
@@ -169,11 +194,11 @@ $env:JAVA_HOME = "<JDK 17 路径>"   # 例如 D:\env\JDK
 
 ## 发布新版本
 
-1. 同步修改三处版本号：
+1. 同步修改版本号：
    - `android/app/build.gradle`：`versionCode` 递增（必须大于上个版本，否则无法覆盖安装）、`versionName` 更新为新版本号；
    - `src/config.ts`：`APP_VERSION`；
-   - `package.json`：`version`。
-2. 运行 `npm run typecheck && npm test`，并构建正式 arm64 包。
+   - `package.json` / `package-lock.json`：`npm version X.Y.Z --no-git-tag-version`。
+2. 运行 `npm run typecheck && npm run lint && npm test -- --ci`，并构建正式 arm64 包；推送后确认 GitHub Actions 的 JS 与 Android 两个 job 通过。
 3. 提交并推送源码；把 APK 复制为 `dist/listen-music-vX.Y.Z.apk` 后创建 GitHub Release（tag 以 `v` 开头）：
 
    ```powershell
@@ -195,7 +220,8 @@ $env:JAVA_HOME = "<JDK 17 路径>"   # 例如 D:\env\JDK
 - `minifyEnabled` + `shrinkResources`：R8 代码压缩、混淆与资源裁剪（`android/app/proguard-rules.pro` 保留了原生模块与第三方库规则）。
 - `packaging.jniLibs.useLegacyPackaging = true`：`.so` 在 APK 内压缩存储（安装时解压）。
 - 已移除未使用的 `react-native-video` 与模板示例依赖，进一步精简依赖与安装包。
-- 对比：优化前通用包约 72.3 MB → 当前 v1.2.0 正式包 10,427,294 字节（约 9.9 MiB，减少约 86%）。
+- 对比：优化前通用包约 72.3 MB → 当前 v1.3.0 正式包 10,430,542 字节（约 9.9 MiB，减少约 86%）。
+- v1.3.0 正式包 SHA-256：`C45D9A14330CB9B530F19E5E5180CC12BF78C60F286B808B7F9F030BADC8B8D2`（仅 `arm64-v8a`，使用 `android/app/debug.keystore` 签名）。
 
 ## 合规说明
 

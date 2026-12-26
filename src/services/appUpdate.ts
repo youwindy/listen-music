@@ -60,6 +60,8 @@ interface NativeAppUpdate {
     options: DownloadApkOptions,
   ): Promise<ApkDownloadResult>;
   cancelDownload(): Promise<boolean>;
+  /** 清理更新目录旧文件，仅保留指定安装包文件名的 .part 以续传；传空则全部清理 */
+  pruneUpdateFiles(keepPartFileName: string | null): Promise<boolean>;
   installApk(path: string): Promise<ApkInstallResult>;
 }
 
@@ -169,6 +171,20 @@ export async function cancelApkDownload(): Promise<void> {
     await native.cancelDownload();
   } catch {
     // 取消失败不影响界面回到待更新状态
+  }
+}
+
+/** 清理旧安装包与过期 .part；keepPartFileName 为仍可续传的目标 APK 文件名，为空表示全部清理。 */
+export async function pruneUpdateFiles(
+  keepPartFileName?: string | null,
+): Promise<boolean> {
+  if (!native?.pruneUpdateFiles) {
+    return false;
+  }
+  try {
+    return !!(await native.pruneUpdateFiles(keepPartFileName || null));
+  } catch {
+    return false;
   }
 }
 

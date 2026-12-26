@@ -59,6 +59,8 @@ export default function PlayerScreen() {
   const trackKey = track?.key;
   const lyricId = track?.lyricId;
   const source = track?.source;
+  const trackName = track?.name;
+  const artistKey = track?.artists.join('\u0001') ?? '';
 
   useEffect(() => {
     if (!lyricId || !source) {
@@ -77,8 +79,8 @@ export default function PlayerScreen() {
     getLyric({
       source,
       lyricId,
-      name: track?.name,
-      artists: track?.artists,
+      name: trackName,
+      artists: artistKey ? artistKey.split('\u0001') : undefined,
     })
       .then(text => {
         if (!cancelled) {
@@ -99,7 +101,7 @@ export default function PlayerScreen() {
     return () => {
       cancelled = true;
     };
-  }, [trackKey, lyricId, source]);
+  }, [trackKey, lyricId, source, trackName, artistKey]);
 
   if (!track) {
     return (

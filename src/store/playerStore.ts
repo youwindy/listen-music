@@ -500,7 +500,12 @@ usePlayerStore.subscribe((state, prev) => {
     return;
   }
   if (structureChanged(prev, state)) {
-    scheduleSessionSave();
+    if (state.queue.length === 0 || state.index < 0) {
+      // 队列清空（或未选中曲目）时立即删除持久化会话，避免 150ms 内杀进程又恢复旧队列
+      writeSession();
+    } else {
+      scheduleSessionSave();
+    }
     return;
   }
   if (

@@ -13,12 +13,17 @@ import {
   getAppVersionInfo,
   installApk,
   openInstallPermissionSettings,
+  pruneUpdateFiles,
 } from '../services/appUpdate';
 import { storageGet, storageSet } from '../services/storage';
 import { errorText, runDownloadCandidates } from '../utils/updateDownload';
 import { useSettingsStore } from './settingsStore';
 
 const STORAGE_KEY = 'listenmusic.update.v1';
+/** 自动检查（启动 / 回前台）的最小间隔 */
+const AUTO_CHECK_COOLDOWN_MS = 10 * 60 * 1000;
+/** 回前台复查要求的最短后台停留，过滤权限页 / 安装器等短暂失焦 */
+const FOREGROUND_CHECK_MIN_BACKGROUND_MS = 60 * 1000;
 
 export type UpdatePhase =
   | 'idle'
@@ -52,6 +57,8 @@ export interface UpdateState {
   /** 当前弹窗的错误 / 权限提示文案 */
   error: string | null;
   skippedVersion: string | null;
+  /** 本次运行内点过「稍后」的版本：仅抑制自动弹窗，下次冷启动仍会提醒 */
+  snoozedVersion: string | null;
   downloaded: number;
   total: number;
   percent: number;
@@ -74,8 +81,12 @@ export interface UpdateState {
   cancelDownload: () => Promise<void>;
   retryInstall: () => Promise<void>;
   openPermissionSettings: () => Promise<void>;
-  /** App 回到前台时调用：若在等待安装权限且已授权，则继续安装 */
-  handleAppActive: () => Promise<void>;
+  /**
+   * App 回到前台时调用：
+   * - 若在等待安装权限且已授权，则继续安装；
+   * - 否则在空闲且满足冷却 / 后台停留条件时静默复查更新。
+   */
+  handleAppActive: (backgroundMs?: number) => Promise<void>;
   closeModal: () => void;
 }
 
@@ -91,8 +102,18 @@ function currentUpdateOptions() {
   };
 }
 
+/** 检查成功后清理更新目录：有新版本时保留该版本 .part 供续传，否则全部清理 */
+function pruneAfterCheck(
+  res: { hasUpdate: boolean; latest: { apk: { name: string } | null } },
+) {
+  const keepPart = res.hasUpdate && res.latest.apk ? res.latest.apk.name : null;
+  pruneUpdateFiles(keepPart).catch(() => {});
+}
+
 let downloadSeq = 0;
 let checkAbort: AbortController | null = null;
+/** 最近一次自动检查开始时间（用于回前台复查冷却） */
+let lastAutoCheckAt = 0;
 
 export const useUpdateStore = create<UpdateState>()((set, get) => {
   /** 下载完成（或从权限页返回）后尝试调起系统安装器 */
@@ -140,6 +161,7 @@ export const useUpdateStore = create<UpdateState>()((set, get) => {
     message: null,
     error: null,
     skippedVersion: null,
+    snoozedVersion: null,
     downloaded: 0,
     total: 0,
     percent: 0,
@@ -168,6 +190,7 @@ export const useUpdateStore = create<UpdateState>()((set, get) => {
       if (get().checking || get().phase !== 'idle') {
         return;
       }
+      lastAutoCheckAt = Date.now();
       set({ checking: true });
       try {
         const res = await checkForUpdate(
@@ -175,11 +198,17 @@ export const useUpdateStore = create<UpdateState>()((set, get) => {
           currentUpdateOptions(),
         );
         set({ latest: res.latest, hasUpdate: res.hasUpdate });
-        if (res.hasUpdate && res.latest.version !== get().skippedVersion) {
-          set({ phase: 'prompt', error: null });
+        pruneAfterCheck(res);
+        const version = res.latest.version;
+        if (
+          res.hasUpdate &&
+          version !== get().skippedVersion &&
+          version !== get().snoozedVersion
+        ) {
+          set({ phase: 'prompt', error: null, snoozedVersion: null });
         }
       } catch {
-        // 启动时的自动检查静默失败，不打扰播放
+        // 启动 / 回前台的自动检查静默失败，不打扰播放
       } finally {
         set({ checking: false });
       }
@@ -204,8 +233,14 @@ export const useUpdateStore = create<UpdateState>()((set, get) => {
           return;
         }
         set({ latest: res.latest, hasUpdate: res.hasUpdate });
+        pruneAfterCheck(res);
         if (res.hasUpdate) {
-          set({ phase: 'prompt', error: null, message: null });
+          set({
+            phase: 'prompt',
+            error: null,
+            message: null,
+            snoozedVersion: null,
+          });
         } else if (res.newer) {
           set({
             message: {
@@ -240,7 +275,8 @@ export const useUpdateStore = create<UpdateState>()((set, get) => {
 
     remindLater: () => {
       if (get().phase === 'prompt') {
-        set({ phase: 'idle' });
+        // 仅本次运行内抑制同一版本的自动弹窗；下次冷启动仍会提醒
+        set({ phase: 'idle', snoozedVersion: get().latest?.version ?? null });
       }
     },
 
@@ -252,6 +288,7 @@ export const useUpdateStore = create<UpdateState>()((set, get) => {
       persistSkipped(version);
       set({
         skippedVersion: version,
+        snoozedVersion: null,
         phase: 'idle',
         message: { ok: true, text: `已跳过 v${version}，下次启动不再自动提醒` },
       });
@@ -422,24 +459,36 @@ export const useUpdateStore = create<UpdateState>()((set, get) => {
       }
     },
 
-    handleAppActive: async () => {
-      if (get().phase !== 'permission' || !get().apkPath) {
+    handleAppActive: async (backgroundMs = 0) => {
+      if (get().phase === 'permission' && get().apkPath) {
+        let allowed = false;
+        try {
+          allowed = await canInstallPackages();
+        } catch {
+          allowed = false;
+        }
+        if (get().phase !== 'permission') {
+          return;
+        }
+        if (allowed) {
+          await installDownloaded(downloadSeq);
+        } else {
+          set({ error: '尚未授权「安装未知应用」，请点击「去设置」允许后返回' });
+        }
         return;
       }
-      let allowed = false;
-      try {
-        allowed = await canInstallPackages();
-      } catch {
-        allowed = false;
-      }
-      if (get().phase !== 'permission') {
+      // 回前台静默复查：仅在空闲、满足后台停留与冷却间隔时进行；不打扰下载 / 安装 / 错误提示
+      const s = get();
+      if (
+        !s.hydrated ||
+        s.phase !== 'idle' ||
+        s.checking ||
+        backgroundMs < FOREGROUND_CHECK_MIN_BACKGROUND_MS ||
+        Date.now() - lastAutoCheckAt < AUTO_CHECK_COOLDOWN_MS
+      ) {
         return;
       }
-      if (allowed) {
-        await installDownloaded(downloadSeq);
-      } else {
-        set({ error: '尚未授权「安装未知应用」，请点击「去设置」允许后返回' });
-      }
+      await get().checkAuto();
     },
 
     closeModal: () => {

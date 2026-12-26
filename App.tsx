@@ -78,12 +78,20 @@ function AppShell() {
     };
   }, []);
 
-  // 切后台 / 离开前台时立即保存一次播放进度与会话；回到前台时继续等待中的更新安装
+  // 切后台 / 离开前台时立即保存一次播放进度与会话；回到前台时继续等待中的更新安装，
+  // 并在后台停留足够久且空闲时静默复查更新
   useEffect(() => {
+    let backgroundedAt: number | null = null;
     const sub = AppState.addEventListener('change', state => {
       if (state === 'active') {
-        useUpdateStore.getState().handleAppActive();
+        const backgroundMs =
+          backgroundedAt == null ? 0 : Date.now() - backgroundedAt;
+        backgroundedAt = null;
+        useUpdateStore.getState().handleAppActive(backgroundMs);
       } else {
+        if (backgroundedAt == null) {
+          backgroundedAt = Date.now();
+        }
         persistPlayerSessionNow();
       }
     });
