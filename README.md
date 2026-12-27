@@ -5,7 +5,7 @@
 - GitHub 仓库：<https://github.com/youwindy/listen-music>
 - 下载最新版：<https://github.com/youwindy/listen-music/releases/latest>
 - 应用名：**听歌** ｜ 包名：`com.listenmusic.app` ｜ React Native 注册名：`ListenMusic`
-- 当前版本：**v1.4.0**（`versionCode 6`），[Release v1.4.0](https://github.com/youwindy/listen-music/releases/tag/v1.4.0)
+- 当前版本：**v1.5.0**（`versionCode 7`），[查看最新 Release](https://github.com/youwindy/listen-music/releases/latest)
 - 构建产物：`android/app/build/outputs/apk/release/app-release.apk`
 
 ## 功能
@@ -17,8 +17,8 @@
 - **播放**：播放页（封面 / 进度拖动 / 上一首 / 下一首 / 播放暂停 / 列表循环 / 单曲循环 / 随机 / 顺序）、滚动歌词（点击「词」切换）、睡眠定时（15 / 30 / 45 / 60 分钟倒计时或「播完当前曲」；到点自动暂停并提示，已手动暂停时仅清除定时）、播放倍速（0.75x / 1.0x / 1.25x / 1.5x / 2.0x，原生变速保持音调，切歌 / 重试 / 服务重建后沿用）、收藏；进度条与主控制行之间的工具行实时显示定时剩余时间与当前倍速，非默认状态高亮
 - **歌词体验**：歌词模式底部紧凑工具条支持四档字号（小 / 标准 / 大 / 特大，默认标准并持久化）、翻译歌词（接口提供译文时默认展示双语，可点击「译」关闭并持久化）、偏移微调（`-0.5s` / 当前值 / `+0.5s`，范围 `-5.0s ~ +5.0s`，点击当前值归零，正偏移表示歌词延后出现，按曲目在本次运行内记忆）；译文按时间戳最近匹配（容差 0.2s）合并在原文行下方，以更小字号与次级颜色展示；歌词行高自适应并根据高亮行位置居中滚动
 - **仅本次运行的状态**：睡眠定时与播放倍速不写入会话，冷启动恢复为无定时、`1.0x`；歌词字号与翻译开关保存在设置中跨重启保留
-- **播放列表**：播放页右上角「☰ 数量」进入当前播放队列：查看队列、点歌切换播放、移除单曲（移除当前曲自动接着播下一首）、清空队列；搜索、收藏、最近播放等散列表点单曲不会覆盖现有队列（插入到当前曲目之后并播放），歌单页「播放全部 / 点歌」则把队列替换为整个歌单
-- **收藏**：在「我的 - 收藏」中以歌单样式展示（封面、「我的收藏」、共 N 首、「▶ 播放全部」按钮），「播放全部」按收藏顺序从第一首开始并用收藏列表替换当前队列；点单曲按散列表规则插入当前队列；每行 ♥ 可取消收藏
+- **播放列表**：播放页右上角「☰ 数量」进入当前播放队列：查看队列、点歌切换播放、移除单曲（移除当前曲自动接着播下一首）、清空队列；每行新增「⋯」队列整理弹层——「下一首播放」「上移」「下移」，调整顺序时当前播放曲目不中断、不重新解析地址并随会话保存；随机播放中禁用「下一首播放」，首尾禁用上移 / 下移，当前为末曲仅在列表循环下可排到队首，单曲 / 当前曲 / 仅一首 / 已是下一首时置灰并显示原因；搜索、收藏、最近播放等散列表点单曲不会覆盖现有队列（插入到当前曲目之后并播放），歌单页「播放全部 / 点歌」则把队列替换为整个歌单
+- **收藏**：在「我的 - 收藏」中以歌单样式展示（封面、「我的收藏」、共 N 首、「▶ 播放全部」按钮）；支持本地搜索歌名 / 歌手 / 专辑（忽略大小写与首尾空格，不请求网络）、按「最近收藏 / 歌名 / 歌手」排序（排序偏好持久化）；「整理」进入多选模式，支持全选当前筛选结果 / 取消全选与确认后批量取消收藏（仅写回存储一次）；「播放全部」按当前搜索与排序后的可见列表从第一首替换当前队列；非编辑状态下点单曲仍按散列表规则插入当前队列，每行 ♥ 可取消收藏
 - **播放会话保存与续播**：当前队列、曲目、进度、时长、循环 / 随机模式自动保存在本机；下次冷启动 App 恢复为暂停态（显示上次歌曲与进度，不自动播放），按播放键后重新解析地址并从上次进度继续播放；切后台时立即保存一次，清空队列（或移除最后一项）会立即删除持久化会话，不再等防抖写入，清空后不再恢复
 - **迷你播放条**：全局悬浮，显示封面、歌名、歌手、暂停 / 继续、下一首
 - **后台播放**：原生 `MusicPlaybackService` 前台服务内置 `ExoPlayer`（media3），支持后台 / 息屏连续播放、音频焦点与耳机拔出暂停、WakeLock / WifiLock；切歌 / 停止 / 清空队列 / 手动重试时会作废在途的地址解析与报错重试请求（播放令牌 + 请求序号校验），旧地址返回后不会把已停止或已切换的歌曲重新拉起
@@ -26,7 +26,7 @@
 - **后台切歌**：播放引擎完全运行在原生服务中，JS 只负责队列与播放地址解析；后台 / 息屏时通知栏点下一首会立即停掉上一首、通知切到新歌，并在后台完成地址解析后直接由原生播放新歌
 - **应用内更新**：启动后按「更新源」静默检查 GitHub 最新 Release（默认镜像优先，内置 `gh-proxy.org` / `gh-proxy.com` / `ghproxy.net` 并支持设置页填写自定义镜像前缀；镜像 / 官方互为备份，检查与下载均支持）；检查更新并发探测镜像与官方（镜像优先带短宽限回退、API 失败或超时自动并发 `releases.atom`）；发现新版本弹窗展示更新日志（稍后 / 跳过此版本 / 立即更新）；「稍后」只在本次运行内抑制同一版本的自动弹窗（下次冷启动或更高版本仍会提醒），「跳过此版本」持久生效；每次检查成功后自动清理更新目录里的旧安装包与过期残片（仅保留当前可更新版本的 `.part` 以便续传）；从后台回到前台且后台停留 ≥60 秒、距上次自动检查 ≥10 分钟、处于空闲且未在检查时静默复查更新（不打扰下载 / 安装权限 / 错误弹窗）；应用内下载 APK（显示当前下载源与进度、可取消、失败自动切换源并断点续传）→ 校验包名 / 版本号 / 版本名 / 签名 → 调起系统安装器；Android 8+ 首次需允许「安装未知应用」，授权返回后自动继续安装；设置页「关于」可查看版本号并手动「检查更新」
 - **图标**：深色圆角方形「听歌」图标（粉色音符 + 声波），含自适应图标（Android 8+）与各密度 PNG
-- **我的**：歌单（已保存歌单的查看 / 添加 / 删除）、收藏（歌单式页面，可播放全部）、最近播放；共三个分段，搜索历史不再放在「我的」中
+- **我的**：歌单（已保存歌单的查看 / 添加 / 删除）、收藏（歌单式页面，可搜索 / 排序 / 批量整理 / 播放全部）、最近播放；共三个分段，搜索历史不再放在「我的」中
 - **设置**：接口通道（自动（QQ 优先 + B 站兜底）/ 仅 QQ 音乐 / 仅网易云公开接口 / 仅 B 站）、连通性测试、应用更新（更新源：镜像优先 / 自动 / 仅官方；自定义镜像前缀）、关于（版本号 / 检查更新 / GitHub 仓库链接）
 
 ## 应用内更新
@@ -48,7 +48,7 @@
 | 安装 | 通过 `androidx.core.content.FileProvider`（authority `${applicationId}.fileprovider`，仅暴露 `filesDir/updates`）生成临时 URI 调起系统安装器（`ACTION_VIEW` + `application/vnd.android.package-archive`） |
 | 安装权限 | Android 8+ 未允许「安装未知应用」时 `installApk` 返回 `needsPermission`，跳转 `ACTION_MANAGE_UNKNOWN_APP_SOURCES`；`AppState` 回到 `active` 后检查 `canRequestPackageInstalls()`，已授权则自动继续安装，否则在权限弹窗中提示 |
 | 签名 | Release 包沿用仓库内的 `android/app/debug.keystore`（默认调试签名），保证后续版本能覆盖升级；若改用其他签名，安装器会提示签名不一致，需要先卸载旧版（会清空本地收藏 / 歌单 / 播放会话），应用内校验也会拒绝签名不一致的安装包 |
-| 发布约定 | Release tag 形如 `v1.4.0`，资产名 `listen-music-v1.4.0.apk`（即 `listen-music-<tag>.apk`）；App 优先识别 Release 附件中第一个 HTTPS `.apk` 文件并以其 `browser_download_url` 下载；Atom 兜底时按上述资产名约定拼接下载地址 |
+| 发布约定 | Release tag 形如 `v1.5.0`，资产名 `listen-music-v1.5.0.apk`（即 `listen-music-<tag>.apk`）；App 优先识别 Release 附件中第一个 HTTPS `.apk` 文件并以其 `browser_download_url` 下载；Atom 兜底时按上述资产名约定拼接下载地址 |
 
 > 公共镜像的可用性 / 速度会随运营情况变化，失效时可在设置页切换为「自动 / 仅官方」或填写自定义镜像前缀；镜像中转方能观察更新请求与下载流量，因此应用会对下载的安装包强制校验签名与版本号，任何非官方签名的包都会被拒绝安装。
 
@@ -107,25 +107,27 @@ App.tsx                          根组件：导航 + 播放宿主 + 迷你播�
 index.js                         React Native 入口（注册 ListenMusic）
 app.json / package.json          应用名称、脚本与依赖（仅保留实际使用的包）
 .github/workflows/ci.yml         GitHub Actions CI：JS 类型检查 / ESLint / 单测 + Android Release 构建（arm64-v8a）
-__tests__/                       Jest 单元测试（8 个套件 / 218 项）：
+__tests__/                       Jest 单元测试（10 个套件 / 239 项）：
   update.test.ts                 版本比较 / Release 与 Atom 解析 / 镜像前缀 / 候选顺序 / 并发检查与宽限回退
   updateDownload.test.ts         下载多源回退 / 续传标记 / 取消 / 错误归并
   lyric.test.ts                  LRC 时间标签解析 / 排序 / 当前行二分与 0.15s 容差 / mergeLyrics 容差合并 / 偏移计算 / 翻译检测
   format.test.ts                 时长 / 倒计时 / 倍速 / 歌词偏移 / 字节 / 歌手 / 日期格式化
-  settingsStore.test.ts          歌词字号与翻译开关默认值 / 旧设置兼容回落 / 持久化写回与非法值归一
-  playerStore.test.ts            播放队列 / 切歌 / 模式 / 随机 / 移除 / 清空 / seek / 会话恢复与防抖持久化 / 清空立即清除会话 / 睡眠定时与倍速校验及不持久化
-  playerHost.test.tsx            原生事件同步 / 自动跳过 8 首 / 报错强制刷新重试 / 停止·切歌·清空时的在途解析竞态 / 单曲循环 / seek / 倍速同步 / 睡眠定时到点与播完当前曲
+  library.test.ts                收藏本地搜索（歌名 / 歌手 / 专辑、忽略大小写）/ 稳定排序 / 筛选与排序组合
+  libraryStore.test.ts           批量取消收藏一次写回 / 重复与不存在 key / 无变化不写存储
+  settingsStore.test.ts          歌词字号与翻译开关 / 收藏排序默认值 / 旧设置兼容回落 / 持久化写回与非法值归一
+  playerStore.test.ts            播放队列 / 切歌 / 模式 / 随机 / 移除 / 清空 / 队列移动与下一首播放 / seek / 会话恢复与防抖持久化 / 清空立即清除会话 / 睡眠定时与倍速校验及不持久化
+  playerHost.test.tsx            原生事件同步 / 自动跳过 8 首 / 报错强制刷新重试 / 停止·切歌·清空时的在途解析竞态 / 单曲循环 / seek / 倍速同步 / 睡眠定时到点与播完当前曲 / 队列整理不重新解析
   updateStore.test.ts            自动与手动检查 / 稍后与跳过语义 / 回前台复查门槛与冷却 / 清理目录参数 / 安装权限返回 / 进度事件
 src/
   api/                           接口层：http / qq / netease / bilibili / md5 / playlist / update / 统一门面 index（歌词统一返回原文 + 翻译 LRC）
   playback/PlayerHost.tsx        播放控制器（解析地址 → 原生播放；监听原生事件同步 playerStore；重试与自动跳过；睡眠定时检查与倍速同步）
   services/                      storage.ts（AsyncStorage）/ musicPlayer.ts（原生播放桥）/ appUpdate.ts（原生更新桥）
-  store/                         zustand：settingsStore（通道、更新源、歌词字号与翻译开关）/ libraryStore（收藏、最近、搜索历史、已保存歌单）/ playerStore（队列、播放状态、会话持久化、运行期睡眠定时与倍速）/ updateStore（更新状态机与多下载源回退）
+  store/                         zustand：settingsStore（通道、更新源、歌词字号与翻译开关、收藏排序）/ libraryStore（收藏、最近、搜索历史、已保存歌单、批量取消收藏）/ playerStore（队列、播放状态、会话持久化、队列移动与下一首播放、运行期睡眠定时与倍速）/ updateStore（更新状态机与多下载源回退）
   screens/                       Discover / Search / Playlist / Parse / Queue / Player / Library / Settings
   components/                    Cover / SongRow / StateView / MiniPlayer / LyricView / ProgressSlider / PlayPauseIcon / UpdateModal / OptionSheet
   navigation/                    底部 Tab + 原生 Stack
   theme/                         颜色 / 圆角 / 间距
-  utils/                         时长与字节格式化、LRC 解析 / 译文合并 / 偏移计算、下载多源回退逻辑（updateDownload.ts）
+  utils/                         时长与字节格式化、LRC 解析 / 译文合并 / 偏移计算、收藏搜索排序（library.ts）、下载多源回退逻辑（updateDownload.ts）
   config.ts / types.ts           应用配置（版本号、GitHub 仓库与内置镜像列表、通道、热词）与共享类型
 android/app/src/main/
   AndroidManifest.xml            权限（网络 / 前台服务 / 通知 / 安装未知应用）与 FileProvider 注册
@@ -140,6 +142,11 @@ android/app/src/main/
 ```
 
 > 项目仅面向 Android：已移除模板自带的 `ios/` 工程与 CocoaPods 文件，以及未在 JS 中引用的 `react-native-video`、`@react-native/new-app-screen` 依赖。
+
+## 队列与曲库整理
+
+- **队列调整**：`QueueScreen` 每行「⋯」打开共用 `OptionSheet`（新增 `disabled / hint / danger` 支持）：下一首播放、上移、下移；`playerStore.moveQueueItem(from, to)` 校验下标后移动并以当前曲目 `key` 重新定位 `index`，`playNext(index)` 把目标曲移到当前曲之后（当前曲在末位且列表循环时排到队首）。随机播放 / 仅一首 / 当前曲 / 末曲且非列表循环 / 已是下一首时禁用并显示原因；两者不递增 `requestSeq`、不清空进度与 `sourceUrl`、不取消定时与倍速，仅通过既有 150ms 结构防抖保存会话。
+- **收藏整理**：`src/utils/library.ts` 提供纯函数 `filterFavorites` / `sortFavorites` / `filterAndSortFavorites`（本地搜索歌名 / 歌手 / 专辑，忽略大小写与首尾空格；歌名 / 歌手排序稳定且不修改原数组）；排序偏好 `favoriteSort` 保存在 `settingsStore`（旧设置缺字段回落 `recent`）；`libraryStore.removeFavorites(keys)` 去重过滤后单次写回存储；编辑模式支持全选当前筛选结果 / 取消全选与确认后批量取消收藏，取消编辑或切换分段时清空选中项。
 
 ## 播放引擎与后台切歌
 
@@ -160,11 +167,12 @@ android/app/src/main/
 
 ## 测试与持续集成
 
-- **单元测试**：Jest 共 8 个套件 / 218 项，`npm test -- --ci` 运行；覆盖版本比较、Release 与 Atom 解析、镜像检查并发与宽限回退、下载多源回退与续传标记、LRC 解析与译文合并 / 偏移、格式化、设置默认值与持久化、播放队列与会话持久化、播放宿主事件同步与竞态、睡眠定时与倍速、更新状态机与回前台复查。
-  - `playerStore.test.ts`：队列 / 点歌 / 上下首 / 随机与单曲循环 / 移除 / 清空 / seek / 冷启动恢复与会话过滤 / 150ms 结构防抖 / 3 秒进度节流 / 清空队列立即写入 `null` / 睡眠定时与倍速范围校验及不写入持久化会话。
-  - `playerHost.test.tsx`：mock 原生播放桥与 `getSongUrl`，验证解析→播放→进度 / ready / 暂停同步、通知栏控制、单曲循环、自动跳过 8 首、原生报错先强制刷新重试一次；解析途中通知栏停止 / 切歌 / 清空队列 / 报错重试途中停止或切歌时，旧地址返回后不会重新拉起播放；倍速同步与切歌后重新应用；睡眠定时到点暂停 / 加载途中到点作废解析 / 手动暂停时到点不提示 / 播完当前曲优先于单曲循环。
+- **单元测试**：Jest 共 10 个套件 / 239 项，`npm test -- --ci` 运行；覆盖版本比较、Release 与 Atom 解析、镜像检查并发与宽限回退、下载多源回退与续传标记、LRC 解析与译文合并 / 偏移、格式化、收藏搜索排序与批量取消收藏、设置默认值与持久化、播放队列与会话持久化、队列整理、播放宿主事件同步与竞态、睡眠定时与倍速、更新状态机与回前台复查。
+  - `playerStore.test.ts`：队列 / 点歌 / 上下首 / 随机与单曲循环 / 移除 / 清空 / 队列移动与下一首播放（索引跟随、禁用规则、不重新解析、会话保存）/ seek / 冷启动恢复与会话过滤 / 150ms 结构防抖 / 3 秒进度节流 / 清空队列立即写入 `null` / 睡眠定时与倍速范围校验及不写入持久化会话。
+  - `playerHost.test.tsx`：mock 原生播放桥与 `getSongUrl`，验证解析→播放→进度 / ready / 暂停同步、通知栏控制、单曲循环、自动跳过 8 首、原生报错先强制刷新重试一次；解析途中通知栏停止 / 切歌 / 清空队列 / 报错重试途中停止或切歌时，旧地址返回后不会重新拉起播放；倍速同步与切歌后重新应用；睡眠定时到点暂停 / 加载途中到点作废解析 / 手动暂停时到点不提示 / 播完当前曲优先于单曲循环；队列整理不重新解析、不切换原生播放状态。
   - `lyric.test.ts`：LRC 解析与排序、当前行二分与 0.15s 容差、偏移方向、`mergeLyrics` 容差与最近匹配、翻译检测、偏移范围与步进。
-  - `settingsStore.test.ts`：歌词字号 / 翻译默认值、旧版设置缺字段回落、非法值归一与持久化快照。
+  - `library.test.ts` / `libraryStore.test.ts`：收藏按歌名 / 歌手 / 专辑搜索（忽略大小写与首尾空格）、歌名 / 歌手稳定排序、筛选排序组合；批量取消收藏单次写回、重复 / 不存在 key 与无变化不写存储。
+  - `settingsStore.test.ts`：歌词字号 / 翻译 / 收藏排序默认值、旧版设置缺字段回落、非法值归一与持久化快照。
   - `updateStore.test.ts`：自动 / 手动检查、稍后与跳过语义、更高版本与冷启动行为、回前台 60 秒停留 / 10 分钟冷却 / 空闲门槛、清理目录参数（保留目标 `.part` 或全清）、安装权限返回与安装器异常、下载进度事件。
 - **静态检查**：`npm run typecheck`（`tsc --noEmit`）与 `npm run lint`（ESLint；当前 0 error / 0 warning）。
 - **GitHub Actions**（`.github/workflows/ci.yml`）：`push main`、`pull_request`、`workflow_dispatch` 触发，两个并行 job：
@@ -182,7 +190,7 @@ npm start            # Metro
 npm run android      # 调试运行（需连接设备 / 模拟器）
 npm run typecheck    # tsc --noEmit
 npm run lint         # eslint .（0 error / 0 warning）
-npm test             # Jest 单元测试（8 个套件 / 218 项）
+npm test             # Jest 单元测试（10 个套件 / 239 项）
 npm test -- --ci     # 与 CI 相同的非交互模式
 ```
 
@@ -228,8 +236,8 @@ $env:JAVA_HOME = "<JDK 17 路径>"   # 例如 D:\env\JDK
 - `minifyEnabled` + `shrinkResources`：R8 代码压缩、混淆与资源裁剪（`android/app/proguard-rules.pro` 保留了原生模块与第三方库规则）。
 - `packaging.jniLibs.useLegacyPackaging = true`：`.so` 在 APK 内压缩存储（安装时解压）。
 - 已移除未使用的 `react-native-video` 与模板示例依赖，进一步精简依赖与安装包。
-- 对比：优化前通用包约 72.3 MB → 当前 v1.4.0 正式包 10,447,146 字节（约 10.0 MiB，减少约 86%）。
-- v1.4.0 正式包 SHA-256：`33F0C4D66114B4554233125A07F3AE9DDCB8A7FF5B9E29C3BAEDFE22B9792577`（仅 `arm64-v8a`，使用 `android/app/debug.keystore` 签名）。
+- 对比：优化前通用包约 72.3 MB → 当前 v1.5.0 正式包 10,457,590 字节（约 10.0 MiB，减少约 86%）。
+- v1.5.0 正式包 SHA-256：`A60B99DA54ECA02E048B504B20331BDC3334784022A48DE60631F2268C3DE6B8`（仅 `arm64-v8a`，使用 `android/app/debug.keystore` 签名）。
 
 ## 合规说明
 

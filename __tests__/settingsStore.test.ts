@@ -89,6 +89,7 @@ describe('歌词设置', () => {
       customMirror: 'https://mirror.example/',
       lyricFontSize: 'xlarge',
       lyricTranslation: true,
+      favoriteSort: 'recent',
     });
 
     useSettingsStore.getState().setLyricTranslation(false);
@@ -99,6 +100,7 @@ describe('歌词设置', () => {
       customMirror: 'https://mirror.example/',
       lyricFontSize: 'xlarge',
       lyricTranslation: false,
+      favoriteSort: 'recent',
     });
 
     useSettingsStore
@@ -108,6 +110,70 @@ describe('歌词设置', () => {
     expect(mockStorageSet).toHaveBeenLastCalledWith(
       SETTINGS_KEY,
       expect.objectContaining({ lyricFontSize: 'normal' }),
+    );
+  });
+});
+
+describe('收藏排序设置', () => {
+  test('默认最近收藏；无存储数据 hydrate 后保持默认', async () => {
+    const { useSettingsStore } = loadSettings();
+    expect(useSettingsStore.getState().favoriteSort).toBe('recent');
+
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().favoriteSort).toBe('recent');
+  });
+
+  test('旧设置缺少 favoriteSort 或为非法值时回落 recent，合法值正常恢复', async () => {
+    mockStorageGet.mockResolvedValueOnce({
+      provider: 'qq',
+      lyricFontSize: 'large',
+    });
+    const first = loadSettings();
+    await first.useSettingsStore.getState().hydrate();
+    expect(first.useSettingsStore.getState().favoriteSort).toBe('recent');
+    expect(first.useSettingsStore.getState().lyricFontSize).toBe('large');
+
+    mockStorageGet.mockResolvedValueOnce({ favoriteSort: 'bogus' });
+    const second = loadSettings();
+    await second.useSettingsStore.getState().hydrate();
+    expect(second.useSettingsStore.getState().favoriteSort).toBe('recent');
+
+    mockStorageGet.mockResolvedValueOnce({ favoriteSort: 'artist' });
+    const third = loadSettings();
+    await third.useSettingsStore.getState().hydrate();
+    expect(third.useSettingsStore.getState().favoriteSort).toBe('artist');
+  });
+
+  test('修改排序方式会写回完整设置快照，非法值归一为 recent', async () => {
+    mockStorageGet.mockResolvedValueOnce({
+      provider: 'netease',
+      updateSource: 'official',
+      customMirror: '',
+      lyricFontSize: 'large',
+      lyricTranslation: false,
+    });
+    const { useSettingsStore } = loadSettings();
+    await useSettingsStore.getState().hydrate();
+    mockStorageSet.mockClear();
+
+    useSettingsStore.getState().setFavoriteSort('title');
+    expect(useSettingsStore.getState().favoriteSort).toBe('title');
+    expect(mockStorageSet).toHaveBeenLastCalledWith(SETTINGS_KEY, {
+      provider: 'netease',
+      updateSource: 'official',
+      customMirror: '',
+      lyricFontSize: 'large',
+      lyricTranslation: false,
+      favoriteSort: 'title',
+    });
+
+    useSettingsStore
+      .getState()
+      .setFavoriteSort('unknown' as 'recent');
+    expect(useSettingsStore.getState().favoriteSort).toBe('recent');
+    expect(mockStorageSet).toHaveBeenLastCalledWith(
+      SETTINGS_KEY,
+      expect.objectContaining({ favoriteSort: 'recent' }),
     );
   });
 });

@@ -88,6 +88,10 @@ interface PlayerState {
   stop: () => void;
   /** 从播放队列移除某一项 */
   removeFromQueue: (index: number) => void;
+  /** 调整播放队列顺序（保持当前播放曲目不变） */
+  moveQueueItem: (from: number, to: number) => void;
+  /** 把指定曲目移到当前曲目之后（列表循环时末曲后回绕到队首） */
+  playNext: (index: number) => void;
   /** 清空播放队列并停止播放 */
   clearQueue: () => void;
 }
@@ -538,6 +542,71 @@ export const usePlayerStore = create<PlayerState>()((set, get) => ({
       requestSeq: s.requestSeq + 1,
     }));
     useLibraryStore.getState().addRecent(track);
+  },
+
+  moveQueueItem: (from, to) => {
+    const { queue, index } = get();
+    if (
+      !Number.isInteger(from) ||
+      !Number.isInteger(to) ||
+      from < 0 ||
+      from >= queue.length ||
+      to < 0 ||
+      to >= queue.length ||
+      from === to
+    ) {
+      return;
+    }
+    const nextQueue = queue.slice();
+    const [moved] = nextQueue.splice(from, 1);
+    nextQueue.splice(to, 0, moved);
+    let nextIndex = index;
+    if (index >= 0 && index < queue.length) {
+      if (from === index) {
+        nextIndex = to;
+      } else if (from < index && to >= index) {
+        nextIndex = index - 1;
+      } else if (from > index && to <= index) {
+        nextIndex = index + 1;
+      }
+    }
+    set({ queue: nextQueue, index: nextIndex });
+  },
+
+  playNext: targetIndex => {
+    const { queue, index, repeat, shuffle } = get();
+    const length = queue.length;
+    if (
+      shuffle ||
+      length <= 1 ||
+      !Number.isInteger(targetIndex) ||
+      targetIndex < 0 ||
+      targetIndex >= length ||
+      index < 0 ||
+      index >= length ||
+      targetIndex === index
+    ) {
+      return;
+    }
+    const isCurrentLast = index === length - 1;
+    if (isCurrentLast && repeat !== 'all') {
+      return;
+    }
+    const item = queue[targetIndex];
+    const rest = queue.filter((_, i) => i !== targetIndex);
+    const currentAfterRemove = targetIndex < index ? index - 1 : index;
+    let insertAt: number;
+    let nextIndex: number;
+    if (isCurrentLast) {
+      // 当前曲在末尾且列表循环：放到队首，播完后回绕到它
+      insertAt = 0;
+      nextIndex = length - 1;
+    } else {
+      insertAt = currentAfterRemove + 1;
+      nextIndex = currentAfterRemove;
+    }
+    rest.splice(insertAt, 0, item);
+    set({ queue: rest, index: nextIndex });
   },
 
   clearQueue: () => {

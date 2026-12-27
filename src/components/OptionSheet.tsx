@@ -14,6 +14,8 @@ export interface SheetOption {
   label: string;
   hint?: string;
   selected?: boolean;
+  disabled?: boolean;
+  danger?: boolean;
   onPress: () => void;
 }
 
@@ -58,10 +60,15 @@ export default function OptionSheet({ visible, title, options, onClose }: Props)
             <Pressable
               key={option.key}
               accessibilityRole="button"
-              accessibilityState={{ selected: !!option.selected }}
+              accessibilityState={{
+                selected: !!option.selected,
+                disabled: !!option.disabled,
+              }}
+              disabled={option.disabled}
               style={({ pressed }) => [
                 styles.option,
                 option.selected && styles.optionSelected,
+                option.disabled && styles.optionDisabled,
                 pressed && styles.pressed,
               ]}
               onPress={option.onPress}>
@@ -69,6 +76,7 @@ export default function OptionSheet({ visible, title, options, onClose }: Props)
                 style={[
                   styles.optionLabel,
                   option.selected && styles.optionLabelSelected,
+                  option.danger && styles.optionLabelDanger,
                 ]}>
                 {option.label}
               </Text>
@@ -143,6 +151,12 @@ const styles = StyleSheet.create({
   },
   optionLabelSelected: {
     color: colors.accent,
+  },
+  optionLabelDanger: {
+    color: colors.danger,
+  },
+  optionDisabled: {
+    opacity: 0.45,
   },
   check: {
     color: colors.accent,

@@ -7,6 +7,10 @@ import {
 } from '../config';
 import { normalizeMirrorPrefix } from '../api/update';
 import { storageGet, storageSet } from '../services/storage';
+import {
+  DEFAULT_FAVORITE_SORT,
+  type FavoriteSort,
+} from '../utils/library';
 
 const STORAGE_KEY = 'listenmusic.settings.v1';
 
@@ -30,12 +34,15 @@ interface SettingsState {
   lyricFontSize: LyricFontSize;
   /** 有翻译歌词时是否展示译文 */
   lyricTranslation: boolean;
+  /** 收藏列表排序方式 */
+  favoriteSort: FavoriteSort;
   hydrated: boolean;
   setProvider: (value: ProviderMode) => void;
   setUpdateSource: (value: UpdateSourceMode) => void;
   setCustomMirror: (value: string) => void;
   setLyricFontSize: (value: LyricFontSize) => void;
   setLyricTranslation: (value: boolean) => void;
+  setFavoriteSort: (value: FavoriteSort) => void;
   hydrate: () => Promise<void>;
 }
 
@@ -45,6 +52,7 @@ interface PersistedSettings {
   customMirror: string;
   lyricFontSize: LyricFontSize;
   lyricTranslation: boolean;
+  favoriteSort: FavoriteSort;
 }
 
 function snapshot(state: PersistedSettings): PersistedSettings {
@@ -54,6 +62,7 @@ function snapshot(state: PersistedSettings): PersistedSettings {
     customMirror: state.customMirror,
     lyricFontSize: state.lyricFontSize,
     lyricTranslation: state.lyricTranslation,
+    favoriteSort: state.favoriteSort,
   };
 }
 
@@ -101,12 +110,20 @@ function normalizeLyricTranslation(value: unknown): boolean {
   return typeof value === 'boolean' ? value : DEFAULT_LYRIC_TRANSLATION;
 }
 
+function normalizeFavoriteSort(value: unknown): FavoriteSort {
+  if (value === 'recent' || value === 'title' || value === 'artist') {
+    return value;
+  }
+  return DEFAULT_FAVORITE_SORT;
+}
+
 export const useSettingsStore = create<SettingsState>()((set, get) => ({
   provider: DEFAULT_PROVIDER,
   updateSource: DEFAULT_UPDATE_SOURCE,
   customMirror: '',
   lyricFontSize: DEFAULT_LYRIC_FONT_SIZE,
   lyricTranslation: DEFAULT_LYRIC_TRANSLATION,
+  favoriteSort: DEFAULT_FAVORITE_SORT,
   hydrated: false,
   setProvider: value => {
     const provider = normalizeProvider(value);
@@ -133,6 +150,11 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ lyricTranslation });
     persist(snapshot({ ...get(), lyricTranslation }));
   },
+  setFavoriteSort: value => {
+    const favoriteSort = normalizeFavoriteSort(value);
+    set({ favoriteSort });
+    persist(snapshot({ ...get(), favoriteSort }));
+  },
   hydrate: async () => {
     if (get().hydrated) {
       return;
@@ -143,6 +165,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       customMirror?: string;
       lyricFontSize?: string;
       lyricTranslation?: unknown;
+      favoriteSort?: unknown;
     }>(STORAGE_KEY);
     set({
       provider: normalizeProvider(saved?.provider),
@@ -150,6 +173,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       customMirror: normalizeCustomMirror(saved?.customMirror),
       lyricFontSize: normalizeLyricFontSize(saved?.lyricFontSize),
       lyricTranslation: normalizeLyricTranslation(saved?.lyricTranslation),
+      favoriteSort: normalizeFavoriteSort(saved?.favoriteSort),
       hydrated: true,
     });
   },

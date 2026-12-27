@@ -833,3 +833,200 @@ describe('睡眠定时与播放倍速', () => {
     expect(player().sleepTimerMinutes).toBeNull();
   });
 });
+
+describe('播放队列整理', () => {
+  test('moveQueueItem 调整顺序时保持当前曲目、进度、来源与运行期状态不变，并防抖保存会话', async () => {
+    const [a, b, c, d] = makeTracks(['a', 'b', 'c', 'd']);
+    await hydrateWith({ queue: [a, b, c, d], index: 2, progress: 42, duration: 180 });
+    await jest.advanceTimersByTimeAsync(200);
+    player().setSourceUrl('https://example.com/c.mp3');
+    player().setPlaying(true);
+    player().setPlaybackRate(1.5);
+    player().setSleepTimer(20);
+    const seq = player().requestSeq;
+    mockStorageSet.mockClear();
+
+    player().moveQueueItem(3, 1);
+    const state = player();
+    expect(state.queue.map(t => t.id)).toEqual(['a', 'd', 'b', 'c']);
+    expect(state.index).toBe(3);
+    expect(state.queue[state.index]).toBe(c);
+    expect(state.requestSeq).toBe(seq);
+    expect(state.progress).toBe(42);
+    expect(state.sourceUrl).toBe('https://example.com/c.mp3');
+    expect(state.isPlaying).toBe(true);
+    expect(state.playbackRate).toBe(1.5);
+    expect(state.sleepTimerMode).toBe('duration');
+
+    expect(playerStorageCalls()).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(150);
+    expect(playerStorageCalls()).toHaveLength(1);
+    expect(playerStorageCalls()[0][1]).toEqual({
+      queue: [a, d, b, c],
+      index: 3,
+      progress: 42,
+      duration: 180,
+      repeat: 'all',
+      shuffle: false,
+    });
+  });
+
+  test('moveQueueItem 移动当前曲目本身 / 向前向后跨过当前曲目时索引跟随', () => {
+    const [a, b, c, d] = makeTracks(['a', 'b', 'c', 'd']);
+    player().playQueue([a, b, c, d], 1);
+    const current = player().queue[1];
+
+    // 把后面的 d 移到当前曲之前：当前曲下标 +1
+    player().moveQueueItem(3, 0);
+    expect(player().queue.map(t => t.id)).toEqual(['d', 'a', 'b', 'c']);
+    expect(player().index).toBe(2);
+    expect(player().queue[2]).toBe(current);
+
+    // 把 a 移到当前曲之后：当前曲下标 -1
+    player().moveQueueItem(1, 3);
+    expect(player().queue.map(t => t.id)).toEqual(['d', 'b', 'c', 'a']);
+    expect(player().index).toBe(1);
+    expect(player().queue[1]).toBe(current);
+
+    // 直接移动当前曲目：索引改到目标位置
+    player().moveQueueItem(1, 3);
+    expect(player().queue.map(t => t.id)).toEqual(['d', 'c', 'a', 'b']);
+    expect(player().index).toBe(3);
+    expect(player().queue[3]).toBe(current);
+  });
+
+  test('moveQueueItem 非法下标、非整数或原地下标直接忽略且不写存储', async () => {
+    const [a, b, c] = makeTracks(['a', 'b', 'c']);
+    await hydrateWith({ queue: [a, b, c], index: 1, progress: 10, duration: 180 });
+    await jest.advanceTimersByTimeAsync(200);
+    const before = player().queue;
+    mockStorageSet.mockClear();
+
+    player().moveQueueItem(-1, 0);
+    player().moveQueueItem(0, 3);
+    player().moveQueueItem(0, 0);
+    player().moveQueueItem(1.5, 2);
+    player().moveQueueItem(0, NaN);
+    await jest.advanceTimersByTimeAsync(500);
+
+    expect(player().queue).toBe(before);
+    expect(player().index).toBe(1);
+    expect(playerStorageCalls()).toHaveLength(0);
+  });
+
+  test('playNext 把目标曲移到当前曲之后，不打断当前播放且在列表循环中回绕队首', () => {
+    const [a, b, c, d] = makeTracks(['a', 'b', 'c', 'd']);
+    player().playQueue([a, b, c, d], 1);
+    player().setProgress(30);
+    player().setSourceUrl('https://example.com/b.mp3');
+    const seq = player().requestSeq;
+
+    player().playNext(3);
+    const state = player();
+    expect(state.queue.map(t => t.id)).toEqual(['a', 'b', 'd', 'c']);
+    expect(state.index).toBe(1);
+    expect(state.queue[1]).toBe(b);
+    expect(state.requestSeq).toBe(seq);
+    expect(state.progress).toBe(30);
+    expect(state.sourceUrl).toBe('https://example.com/b.mp3');
+    expect(state.isPlaying).toBe(true);
+
+    player().next();
+    expect(player().queue[player().index].id).toBe('d');
+  });
+
+  test('playNext 当前曲为最后一首时：列表循环排到队首并回绕，顺序 / 单曲循环忽略', () => {
+    const [a, b, c] = makeTracks(['a', 'b', 'c']);
+    player().playQueue([a, b, c], 2);
+    player().setProgress(15);
+    const seq = player().requestSeq;
+
+    player().playNext(1);
+    expect(player().queue.map(t => t.id)).toEqual(['b', 'a', 'c']);
+    expect(player().index).toBe(2);
+    expect(player().queue[2]).toBe(c);
+    expect(player().requestSeq).toBe(seq);
+    expect(player().progress).toBe(15);
+
+    player().next();
+    expect(player().index).toBe(0);
+    expect(player().queue[0].id).toBe('b');
+
+    // 单曲循环：当前在末尾，下一首播放忽略
+    player().playQueue([a, b, c], 2);
+    player().cycleMode(); // all -> one
+    const beforeOne = player().queue;
+    player().playNext(1);
+    expect(player().queue).toBe(beforeOne);
+    expect(player().index).toBe(2);
+
+    // 顺序播放：当前在末尾，下一首播放忽略
+    player().cycleMode(); // one -> all + shuffle
+    player().cycleMode(); // all + shuffle -> off
+    expect(player().repeat).toBe('off');
+    const beforeOff = player().queue;
+    player().playNext(1);
+    expect(player().queue).toBe(beforeOff);
+  });
+
+  test('playNext 在随机播放 / 仅一首 / 当前曲 / 已是下一首 / 非法下标时的行为', () => {
+    const [a, b, c] = makeTracks(['a', 'b', 'c']);
+    player().playQueue([a, b, c], 0);
+
+    // 已是下一首：顺序不变，但不触发重新解析
+    const seq = player().requestSeq;
+    player().playNext(1);
+    expect(player().queue.map(t => t.id)).toEqual(['a', 'b', 'c']);
+    expect(player().index).toBe(0);
+    expect(player().requestSeq).toBe(seq);
+
+    // 当前曲 / 非法下标直接忽略
+    const beforeCurrent = player().queue;
+    player().playNext(0);
+    player().playNext(-1);
+    player().playNext(3);
+    player().playNext(1.5);
+    expect(player().queue).toBe(beforeCurrent);
+
+    // 随机播放：禁用
+    player().cycleMode(); // all -> one
+    player().cycleMode(); // one -> all + shuffle
+    expect(player().shuffle).toBe(true);
+    const beforeShuffle = player().queue;
+    player().playNext(2);
+    expect(player().queue).toBe(beforeShuffle);
+    expect(player().index).toBe(0);
+
+    // 仅一首：禁用
+    player().playQueue([a], 0);
+    const beforeSingle = player().queue;
+    const singleSeq = player().requestSeq;
+    player().playNext(0);
+    expect(player().queue).toBe(beforeSingle);
+    expect(player().requestSeq).toBe(singleSeq);
+  });
+
+  test('队列整理后切歌顺序随新队列生效，并保存更新后的会话', async () => {
+    const [a, b, c] = makeTracks(['a', 'b', 'c']);
+    await hydrateWith({ queue: [a, b, c], index: 0, progress: 5, duration: 180 });
+    await jest.advanceTimersByTimeAsync(200);
+    mockStorageSet.mockClear();
+
+    player().playNext(2);
+    expect(player().queue.map(t => t.id)).toEqual(['a', 'c', 'b']);
+    player().moveQueueItem(2, 1);
+    expect(player().queue.map(t => t.id)).toEqual(['a', 'b', 'c']);
+    expect(player().index).toBe(0);
+    expect(player().requestSeq).toBe(0);
+
+    await jest.advanceTimersByTimeAsync(150);
+    expect(playerStorageCalls()).toHaveLength(1);
+    expect(playerStorageCalls()[0][1]).toEqual(
+      expect.objectContaining({
+        queue: [a, b, c],
+        index: 0,
+        progress: 5,
+      }),
+    );
+  });
+});

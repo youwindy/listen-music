@@ -18,6 +18,8 @@ interface LibraryState extends Persisted {
   hydrated: boolean;
   hydrate: () => Promise<void>;
   toggleFavorite: (track: Track) => void;
+  /** 批量取消收藏（一次写回存储） */
+  removeFavorites: (keys: string[]) => void;
   addRecent: (track: Track) => void;
   addSearchHistory: (keyword: string) => void;
   removeSearchHistory: (keyword: string) => void;
@@ -104,6 +106,20 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     const next = exists
       ? favorites.filter(t => t.key !== track.key)
       : [track, ...favorites];
+    set({ favorites: next });
+    persist({ ...get(), favorites: next });
+  },
+
+  removeFavorites: keys => {
+    if (keys.length === 0) {
+      return;
+    }
+    const removeKeys = new Set(keys);
+    const { favorites } = get();
+    const next = favorites.filter(t => !removeKeys.has(t.key));
+    if (next.length === favorites.length) {
+      return;
+    }
     set({ favorites: next });
     persist({ ...get(), favorites: next });
   },

@@ -12,6 +12,8 @@ interface Props {
   playing?: boolean;
   favorite?: boolean;
   showCover?: boolean;
+  selectable?: boolean;
+  selected?: boolean;
   onPress: () => void;
   onToggleFavorite?: () => void;
 }
@@ -23,6 +25,8 @@ export default function SongRow({
   playing = false,
   favorite = false,
   showCover = false,
+  selectable = false,
+  selected = false,
   onPress,
   onToggleFavorite,
 }: Props) {
@@ -31,8 +35,19 @@ export default function SongRow({
 
   return (
     <Pressable
+      accessibilityRole={selectable ? 'checkbox' : undefined}
+      accessibilityState={selectable ? { checked: selected } : undefined}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
+      style={({ pressed }) => [
+        styles.row,
+        pressed && styles.rowPressed,
+        selectable && selected && styles.rowSelected,
+      ]}>
+      {selectable ? (
+        <View style={[styles.selectBox, selected && styles.selectBoxSelected]}>
+          {selected ? <Text style={styles.selectMark}>✓</Text> : null}
+        </View>
+      ) : null}
       {index !== undefined ? (
         <View style={styles.indexBox}>
           {active ? (
@@ -60,7 +75,7 @@ export default function SongRow({
       {durationText ? (
         <Text style={styles.duration}>{durationText}</Text>
       ) : null}
-      {onToggleFavorite ? (
+      {!selectable && onToggleFavorite ? (
         <Pressable
           hitSlop={10}
           onPress={onToggleFavorite}
@@ -83,6 +98,30 @@ const styles = StyleSheet.create({
   },
   rowPressed: {
     backgroundColor: colors.surface,
+  },
+  rowSelected: {
+    backgroundColor: colors.accentSoft,
+  },
+  selectBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.sm,
+  },
+  selectBoxSelected: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  selectMark: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '800',
+    lineHeight: 16,
   },
   indexBox: {
     width: 30,

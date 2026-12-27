@@ -841,3 +841,42 @@ describe('睡眠定时', () => {
     expect(player().notice).toBe('播完当前曲，睡眠定时结束');
   });
 });
+
+describe('队列整理不影响播放', () => {
+  test('移动队列项 / 下一首播放不重新解析地址、不切换原生播放状态', async () => {
+    const [a, b, c] = makeTracks(3);
+    await playSimple([a, b, c], 0);
+    await emit({ type: 'ready', durationMs: 180_000 });
+    await emit({ type: 'progress', positionMs: 30_000, durationMs: 180_000 });
+    expect(player().sourceUrl).toBe('https://cdn.test/t1.mp3');
+    expect(player().progress).toBe(30);
+
+    mockGetSongUrl.mockClear();
+    mockPrepareTrack.mockClear();
+    mockPlayUrl.mockClear();
+    mockSetNativePlaying.mockClear();
+    mockSetNativeRate.mockClear();
+    mockSetNativeStatus.mockClear();
+    mockStopNative.mockClear();
+
+    await act(async () => {
+      player().moveQueueItem(2, 1);
+      player().playNext(2);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(player().queue.map(t => t.id)).toEqual(['t1', 't2', 't3']);
+    expect(player().index).toBe(0);
+    expect(player().sourceUrl).toBe('https://cdn.test/t1.mp3');
+    expect(player().isPlaying).toBe(true);
+    expect(player().progress).toBe(30);
+    expect(mockGetSongUrl).not.toHaveBeenCalled();
+    expect(mockPrepareTrack).not.toHaveBeenCalled();
+    expect(mockPlayUrl).not.toHaveBeenCalled();
+    expect(mockSetNativePlaying).not.toHaveBeenCalled();
+    expect(mockSetNativeRate).not.toHaveBeenCalled();
+    expect(mockSetNativeStatus).not.toHaveBeenCalled();
+    expect(mockStopNative).not.toHaveBeenCalled();
+  });
+});

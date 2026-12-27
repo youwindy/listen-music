@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -13,6 +13,7 @@ import type { RootStackParamList } from '../navigation/types';
 import type { Track } from '../types';
 import { usePlayerStore } from '../store/playerStore';
 import Cover from '../components/Cover';
+import OptionSheet, { type SheetOption } from '../components/OptionSheet';
 import { EmptyView } from '../components/StateView';
 import { artistsText, formatDurationMs } from '../utils/format';
 import { colors, radius, spacing } from '../theme';
@@ -26,10 +27,15 @@ export default function QueueScreen() {
   const queue = usePlayerStore(s => s.queue);
   const curIndex = usePlayerStore(s => s.index);
   const isPlaying = usePlayerStore(s => s.isPlaying);
+  const repeat = usePlayerStore(s => s.repeat);
+  const shuffle = usePlayerStore(s => s.shuffle);
   const playAt = usePlayerStore(s => s.playAt);
   const removeFromQueue = usePlayerStore(s => s.removeFromQueue);
+  const moveQueueItem = usePlayerStore(s => s.moveQueueItem);
+  const playNext = usePlayerStore(s => s.playNext);
   const clearQueue = usePlayerStore(s => s.clearQueue);
 
+  const [menuIndex, setMenuIndex] = useState<number | null>(null);
   const listRef = useRef<FlatList<Track>>(null);
   const initialIndexRef = useRef(curIndex);
 
@@ -48,6 +54,12 @@ export default function QueueScreen() {
     }, 100);
     return () => clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (menuIndex !== null && (menuIndex < 0 || menuIndex >= queue.length)) {
+      setMenuIndex(null);
+    }
+  }, [menuIndex, queue.length]);
 
   const confirmClear = () => {
     Alert.alert('清空播放列表', '确定清空播放列表并停止播放吗？', [
@@ -70,6 +82,73 @@ export default function QueueScreen() {
         />
       </View>
     );
+  }
+
+  const validMenuIndex =
+    menuIndex !== null && menuIndex >= 0 && menuIndex < queue.length
+      ? menuIndex
+      : null;
+  const menuTrack = validMenuIndex !== null ? queue[validMenuIndex] : undefined;
+  let menuOptions: SheetOption[] = [];
+
+  if (validMenuIndex !== null) {
+    const isOnlyOne = queue.length <= 1;
+    const isFirst = validMenuIndex === 0;
+    const isLast = validMenuIndex === queue.length - 1;
+    const isCurrent = validMenuIndex === curIndex;
+    const currentIsLast = curIndex >= 0 && curIndex === queue.length - 1;
+    const isAlreadyNext =
+      curIndex >= 0 &&
+      ((!currentIsLast && validMenuIndex === curIndex + 1) ||
+        (currentIsLast && repeat === 'all' && validMenuIndex === 0));
+
+    let nextHint: string | undefined;
+    if (shuffle) {
+      nextHint = '随机播放中';
+    } else if (isOnlyOne) {
+      nextHint = '仅一首';
+    } else if (curIndex < 0) {
+      nextHint = '未在播放';
+    } else if (isCurrent) {
+      nextHint = '当前播放';
+    } else if (currentIsLast && repeat !== 'all') {
+      nextHint = '已是最后一首';
+    } else if (isAlreadyNext) {
+      nextHint = '已是下一首';
+    }
+
+    menuOptions = [
+      {
+        key: 'play-next',
+        label: '下一首播放',
+        hint: nextHint,
+        disabled: !!nextHint,
+        onPress: () => {
+          playNext(validMenuIndex);
+          setMenuIndex(null);
+        },
+      },
+      {
+        key: 'move-up',
+        label: '上移',
+        hint: isFirst ? (isOnlyOne ? '仅一首' : '已在最前') : undefined,
+        disabled: isFirst,
+        onPress: () => {
+          moveQueueItem(validMenuIndex, validMenuIndex - 1);
+          setMenuIndex(null);
+        },
+      },
+      {
+        key: 'move-down',
+        label: '下移',
+        hint: isLast ? (isOnlyOne ? '仅一首' : '已在最后') : undefined,
+        disabled: isLast,
+        onPress: () => {
+          moveQueueItem(validMenuIndex, validMenuIndex + 1);
+          setMenuIndex(null);
+        },
+      },
+    ];
   }
 
   return (
@@ -140,6 +219,20 @@ export default function QueueScreen() {
                 </Text>
               ) : null}
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${item.name} 队列操作`}
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.moreBtn,
+                  pressed && styles.pressed,
+                ]}
+                onPress={e => {
+                  e.stopPropagation();
+                  setMenuIndex(index);
+                }}>
+                <Text style={styles.moreText}>⋯</Text>
+              </Pressable>
+              <Pressable
                 hitSlop={8}
                 style={({ pressed }) => [
                   styles.removeBtn,
@@ -154,6 +247,12 @@ export default function QueueScreen() {
             </Pressable>
           );
         }}
+      />
+      <OptionSheet
+        visible={menuTrack !== undefined}
+        title="队列操作"
+        options={menuOptions}
+        onClose={() => setMenuIndex(null)}
       />
     </View>
   );
@@ -235,6 +334,18 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 11,
     marginRight: spacing.sm,
+  },
+  moreBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moreText: {
+    color: colors.textSecondary,
+    fontSize: 18,
+    fontWeight: '700',
   },
   removeBtn: {
     width: 28,
