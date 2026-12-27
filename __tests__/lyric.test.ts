@@ -4,6 +4,7 @@ import {
   hasLyricTranslation,
   mergeLyrics,
   parseLrc,
+  resolveLyricSeekTime,
 } from '../src/utils/lyric';
 
 describe('parseLrc', () => {
@@ -195,5 +196,39 @@ describe('clampLyricOffset', () => {
     expect(clampLyricOffset(-9)).toBe(-5);
     expect(clampLyricOffset(-0.1)).toBe(0);
     expect(clampLyricOffset(NaN)).toBe(0);
+  });
+});
+
+describe('resolveLyricSeekTime', () => {
+  test('无偏移时返回歌词行时间，正偏移延后跳转、负偏移提前跳转', () => {
+    expect(resolveLyricSeekTime(12.5, 0, 180)).toBe(12.5);
+    expect(resolveLyricSeekTime(12.5, 0.5, 180)).toBe(13);
+    expect(resolveLyricSeekTime(12.5, 2, 180)).toBe(14.5);
+    expect(resolveLyricSeekTime(12.5, -0.5, 180)).toBe(12);
+    expect(resolveLyricSeekTime(12.5, -5, 180)).toBe(7.5);
+  });
+
+  test('结果限制在 [0, duration] 内', () => {
+    expect(resolveLyricSeekTime(0, -1, 180)).toBe(0);
+    expect(resolveLyricSeekTime(0.2, -0.5, 180)).toBe(0);
+    expect(resolveLyricSeekTime(179.8, 0.5, 180)).toBe(180);
+    expect(resolveLyricSeekTime(200, 0, 180)).toBe(180);
+    expect(resolveLyricSeekTime(12, 0, 12)).toBe(12);
+  });
+
+  test('duration 未知或非正数时仅保证非负，不按 0 截断', () => {
+    expect(resolveLyricSeekTime(12, 0.5, 0)).toBe(12.5);
+    expect(resolveLyricSeekTime(12, 0.5, -10)).toBe(12.5);
+    expect(resolveLyricSeekTime(12, 0.5, NaN)).toBe(12.5);
+    expect(resolveLyricSeekTime(-2, 0.5, 0)).toBe(0);
+  });
+
+  test('非法行时间返回 0，非法偏移按 0 处理', () => {
+    expect(resolveLyricSeekTime(NaN, 0, 180)).toBe(0);
+    expect(resolveLyricSeekTime(Infinity, 0, 180)).toBe(0);
+    expect(resolveLyricSeekTime(-Infinity, 0, 180)).toBe(0);
+    expect(resolveLyricSeekTime(12, NaN, 180)).toBe(12);
+    expect(resolveLyricSeekTime(12, Infinity, 180)).toBe(12);
+    expect(resolveLyricSeekTime(12, -Infinity, 180)).toBe(12);
   });
 });

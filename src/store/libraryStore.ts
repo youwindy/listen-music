@@ -1,17 +1,21 @@
 import { create } from 'zustand';
 import type { PlaylistInfo, SavedPlaylist, Track } from '../types';
 import { storageGet, storageSet } from '../services/storage';
+import { clampLyricOffset } from '../utils/lyric';
 
 const STORAGE_KEY = 'listenmusic.library.v1';
 const MAX_RECENT = 100;
 const MAX_HISTORY = 15;
 const MAX_SAVED_PLAYLISTS = 50;
+const MAX_LYRIC_OFFSETS = 200;
 
 interface Persisted {
   favorites: Track[];
   recent: Track[];
   searchHistory: string[];
   playlists: SavedPlaylist[];
+  /** 歌词偏移（按曲目 key 保存，仅保留非零值，最多 MAX_LYRIC_OFFSETS 条） */
+  lyricOffsets: Record<string, number>;
 }
 
 interface LibraryState extends Persisted {
@@ -29,6 +33,8 @@ interface LibraryState extends Persisted {
   savePlaylist: (playlist: PlaylistInfo) => void;
   /** 从「我的歌单」移除 */
   removePlaylist: (key: string) => void;
+  /** 设置某首曲目的歌词偏移（秒）；传 0 或归一后为 0 时删除记录 */
+  setLyricOffset: (trackKey: string, offsetSec: number) => void;
 }
 
 /** 歌单唯一键：`${source}:${id}` */
@@ -42,7 +48,30 @@ function persist(state: Persisted) {
     recent: state.recent,
     searchHistory: state.searchHistory,
     playlists: state.playlists,
+    lyricOffsets: state.lyricOffsets,
   });
+}
+
+/** 规范化持久化的歌词偏移表：过滤非法 key / 数值，归一到 ±5s、0.5s 步进，丢弃 0 值并限制条数。 */
+function normalizeLyricOffsets(value: unknown): Record<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return {};
+  }
+  const entries: Array<[string, number]> = [];
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!key || typeof raw !== 'number' || !Number.isFinite(raw)) {
+      continue;
+    }
+    const offset = clampLyricOffset(raw);
+    if (offset !== 0) {
+      entries.push([key, offset]);
+    }
+  }
+  const next: Record<string, number> = {};
+  for (const [key, offset] of entries.slice(-MAX_LYRIC_OFFSETS)) {
+    next[key] = offset;
+  }
+  return next;
 }
 
 function normalizePlaylist(value: unknown): SavedPlaylist | null {
@@ -76,6 +105,7 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
   recent: [],
   searchHistory: [],
   playlists: [],
+  lyricOffsets: {},
   hydrated: false,
 
   hydrate: async () => {
@@ -96,6 +126,7 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
         ? saved!.searchHistory
         : [],
       playlists,
+      lyricOffsets: normalizeLyricOffsets(saved?.lyricOffsets),
       hydrated: true,
     });
   },
@@ -200,5 +231,35 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     }
     set({ playlists: next });
     persist({ ...get(), playlists: next });
+  },
+
+  setLyricOffset: (trackKey, offsetSec) => {
+    if (typeof trackKey !== 'string' || !trackKey) {
+      return;
+    }
+    const normalized = clampLyricOffset(offsetSec);
+    const current = get().lyricOffsets;
+    const prev = current[trackKey] ?? 0;
+    if (normalized === prev) {
+      return;
+    }
+    // 重建对象：更新 / 新增的曲目排到最后，归零时删除该曲目记录
+    const next: Record<string, number> = {};
+    for (const [key, value] of Object.entries(current)) {
+      if (key !== trackKey) {
+        next[key] = value;
+      }
+    }
+    if (normalized !== 0) {
+      next[trackKey] = normalized;
+    }
+    const keys = Object.keys(next);
+    if (keys.length > MAX_LYRIC_OFFSETS) {
+      for (const oldKey of keys.slice(0, keys.length - MAX_LYRIC_OFFSETS)) {
+        delete next[oldKey];
+      }
+    }
+    set({ lyricOffsets: next });
+    persist({ ...get(), lyricOffsets: next });
   },
 }));

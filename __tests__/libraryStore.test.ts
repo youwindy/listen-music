@@ -61,6 +61,7 @@ describe('libraryStore.removeFavorites', () => {
       recent: [d],
       searchHistory: ['晴天'],
       playlists: [],
+      lyricOffsets: {},
     });
   });
 
@@ -95,5 +96,146 @@ describe('libraryStore.removeFavorites', () => {
 
     expect(useLibraryStore.getState().favorites).toBe(before);
     expect(mockStorageSet).not.toHaveBeenCalled();
+  });
+});
+
+describe('libraryStore lyricOffsets', () => {
+  test('默认空表；旧数据缺少 lyricOffsets 字段时回落空对象', async () => {
+    const { useLibraryStore } = loadLibrary();
+    expect(useLibraryStore.getState().lyricOffsets).toEqual({});
+
+    mockStorageGet.mockResolvedValueOnce({
+      favorites: [],
+      recent: [],
+      searchHistory: [],
+      playlists: [],
+    });
+    await useLibraryStore.getState().hydrate();
+    expect(useLibraryStore.getState().lyricOffsets).toEqual({});
+  });
+
+  test('hydrate 时过滤非法 key / 数值，并按 ±5s、0.5s 步进归一同时丢弃 0 值', async () => {
+    const { useLibraryStore } = loadLibrary();
+    mockStorageGet.mockResolvedValueOnce({
+      lyricOffsets: {
+        'qq:a': 1.2,
+        'qq:b': -9,
+        'qq:c': 0,
+        'qq:d': '0.5',
+        'qq:e': NaN,
+        '': 1,
+        'qq:f': 0.2,
+        'qq:g': 0.3,
+      },
+    });
+    await useLibraryStore.getState().hydrate();
+    expect(useLibraryStore.getState().lyricOffsets).toEqual({
+      'qq:a': 1,
+      'qq:b': -5,
+      'qq:g': 0.5,
+    });
+
+    mockStorageGet.mockResolvedValueOnce({ lyricOffsets: ['qq:a'] });
+    const second = loadLibrary();
+    await second.useLibraryStore.getState().hydrate();
+    expect(second.useLibraryStore.getState().lyricOffsets).toEqual({});
+  });
+
+  test('超过 200 条时保留最近 200 条（靠后的记录更新）', async () => {
+    const { useLibraryStore } = loadLibrary();
+    const saved: Record<string, number> = {};
+    for (let i = 0; i < 202; i += 1) {
+      saved[`qq:${i}`] = 1;
+    }
+    mockStorageGet.mockResolvedValueOnce({ lyricOffsets: saved });
+    await useLibraryStore.getState().hydrate();
+    const offsets = useLibraryStore.getState().lyricOffsets;
+    const keys = Object.keys(offsets);
+    expect(keys).toHaveLength(200);
+    expect(offsets['qq:0']).toBeUndefined();
+    expect(offsets['qq:1']).toBeUndefined();
+    expect(offsets['qq:2']).toBe(1);
+    expect(offsets['qq:201']).toBe(1);
+  });
+
+  test('setLyricOffset 新增 / 更新 / 归零删除，每次变化写回完整快照一次', async () => {
+    const { useLibraryStore } = loadLibrary();
+    const [a] = ['a'].map(track);
+    mockStorageGet.mockResolvedValueOnce({
+      favorites: [a],
+      recent: [],
+      searchHistory: ['晴天'],
+      playlists: [],
+      lyricOffsets: {},
+    });
+    await useLibraryStore.getState().hydrate();
+    mockStorageSet.mockClear();
+
+    useLibraryStore.getState().setLyricOffset('qq:a', 1.2);
+    expect(useLibraryStore.getState().lyricOffsets).toEqual({ 'qq:a': 1 });
+    expect(mockStorageSet).toHaveBeenCalledTimes(1);
+    expect(mockStorageSet).toHaveBeenLastCalledWith(LIBRARY_KEY, {
+      favorites: [a],
+      recent: [],
+      searchHistory: ['晴天'],
+      playlists: [],
+      lyricOffsets: { 'qq:a': 1 },
+    });
+
+    // 归一后与原值相同：不写存储也不替换对象
+    const before = useLibraryStore.getState().lyricOffsets;
+    useLibraryStore.getState().setLyricOffset('qq:a', 1.1);
+    expect(useLibraryStore.getState().lyricOffsets).toBe(before);
+    expect(mockStorageSet).toHaveBeenCalledTimes(1);
+
+    // 超出范围会被夹取到 +5s
+    useLibraryStore.getState().setLyricOffset('qq:a', 999);
+    expect(useLibraryStore.getState().lyricOffsets).toEqual({ 'qq:a': 5 });
+    expect(mockStorageSet).toHaveBeenCalledTimes(2);
+
+    // 归零 / 非法值归一为 0 时删除该曲记录
+    useLibraryStore.getState().setLyricOffset('qq:a', 0);
+    expect(useLibraryStore.getState().lyricOffsets).toEqual({});
+    expect(mockStorageSet).toHaveBeenCalledTimes(3);
+    expect(mockStorageSet).toHaveBeenLastCalledWith(
+      LIBRARY_KEY,
+      expect.objectContaining({ lyricOffsets: {} }),
+    );
+
+    // 已不存在时再次归零、空 key、非字符串 key 均忽略且不写存储
+    useLibraryStore.getState().setLyricOffset('qq:a', NaN);
+    useLibraryStore.getState().setLyricOffset('', 1);
+    useLibraryStore.getState().setLyricOffset(123 as unknown as string, 1);
+    expect(useLibraryStore.getState().lyricOffsets).toEqual({});
+    expect(mockStorageSet).toHaveBeenCalledTimes(3);
+  });
+
+  test('已满 200 条时更新旧记录会刷新其位置，新增第 201 条淘汰最久未调整的曲目', async () => {
+    const { useLibraryStore } = loadLibrary();
+    const saved: Record<string, number> = {};
+    for (let i = 0; i < 200; i += 1) {
+      saved[`qq:${i}`] = 1;
+    }
+    mockStorageGet.mockResolvedValueOnce({ lyricOffsets: saved });
+    await useLibraryStore.getState().hydrate();
+    mockStorageSet.mockClear();
+
+    // 更新最旧的 qq:0，使其成为最近调整的一项
+    useLibraryStore.getState().setLyricOffset('qq:0', 2);
+    // 新增第 201 条，淘汰最旧的 qq:1
+    useLibraryStore.getState().setLyricOffset('qq:200', -1);
+
+    const offsets = useLibraryStore.getState().lyricOffsets;
+    const keys = Object.keys(offsets);
+    expect(keys).toHaveLength(200);
+    expect(offsets['qq:0']).toBe(2);
+    expect(offsets['qq:1']).toBeUndefined();
+    expect(offsets['qq:200']).toBe(-1);
+    expect(keys[keys.length - 1]).toBe('qq:200');
+    expect(mockStorageSet).toHaveBeenCalledTimes(2);
+    const lastPayload = mockStorageSet.mock.calls[1][1] as {
+      lyricOffsets: Record<string, number>;
+    };
+    expect(Object.keys(lastPayload.lyricOffsets)).toHaveLength(200);
   });
 });

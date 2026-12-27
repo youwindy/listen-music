@@ -34,15 +34,13 @@ import {
 import {
   LYRIC_OFFSET_MAX,
   LYRIC_OFFSET_STEP,
-  clampLyricOffset,
   hasLyricTranslation,
+  resolveLyricSeekTime,
 } from '../utils/lyric';
 import { colors, radius, spacing } from '../theme';
 
 const EMPTY_LYRIC: LyricResult = { lrc: '', translation: '' };
 const lyricCache = new Map<string, LyricResult>();
-/** 歌词偏移按曲目在当前运行周期内记忆（切回同一首保留，重启归零） */
-const lyricOffsets = new Map<string, number>();
 
 const SLEEP_TIMER_MINUTES = [15, 30, 45, 60];
 const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
@@ -82,6 +80,8 @@ export default function PlayerScreen() {
 
   const favorites = useLibraryStore(s => s.favorites);
   const toggleFavorite = useLibraryStore(s => s.toggleFavorite);
+  const lyricOffsets = useLibraryStore(s => s.lyricOffsets);
+  const setLyricOffset = useLibraryStore(s => s.setLyricOffset);
 
   const lyricFontSize = useSettingsStore(s => s.lyricFontSize);
   const lyricTranslation = useSettingsStore(s => s.lyricTranslation);
@@ -93,8 +93,6 @@ export default function PlayerScreen() {
   const [lrcLoading, setLrcLoading] = useState(false);
   const [sheet, setSheet] = useState<'timer' | 'rate' | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  // 偏移保存在模块级 Map 中，通过递增版本号触发重新渲染
-  const [, setOffsetRevision] = useState(0);
 
   const trackKey = track?.key;
   const lyricId = track?.lyricId;
@@ -185,7 +183,7 @@ export default function PlayerScreen() {
         : { icon: '➡', label: '顺序播放' };
   const coverSize = Math.min(width - 96, 300, Math.max(170, height * 0.34));
   const bannerText = error ? `${error}（点击重试）` : notice;
-  const offsetSec = lyricOffsets.get(track.key) ?? 0;
+  const offsetSec = lyricOffsets[track.key] ?? 0;
   const fontSizeIndex = LYRIC_FONT_SIZES.indexOf(lyricFontSize);
   const sleepTimerActive = sleepTimerMode !== null;
   const rateChanged = Math.abs(playbackRate - 1) > 0.001;
@@ -208,16 +206,15 @@ export default function PlayerScreen() {
   };
 
   const changeOffset = (delta: number) => {
-    const nextOffset = clampLyricOffset(
-      (lyricOffsets.get(track.key) ?? 0) + delta,
-    );
-    lyricOffsets.set(track.key, nextOffset);
-    setOffsetRevision(v => v + 1);
+    setLyricOffset(track.key, offsetSec + delta);
   };
 
   const resetOffset = () => {
-    lyricOffsets.delete(track.key);
-    setOffsetRevision(v => v + 1);
+    setLyricOffset(track.key, 0);
+  };
+
+  const seekToLyricLine = (lineTimeSec: number) => {
+    seekTo(resolveLyricSeekTime(lineTimeSec, offsetSec, duration));
   };
 
   const timerOptions: SheetOption[] = [
@@ -308,6 +305,7 @@ export default function PlayerScreen() {
               fontSize={lyricFontSize}
               showTranslation={lyricTranslation}
               loading={lrcLoading}
+              onSeek={seekToLyricLine}
             />
             <View style={styles.lyricTools}>
               <View style={styles.lyricToolGroup}>

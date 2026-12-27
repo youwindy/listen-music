@@ -55,6 +55,7 @@ jest.mock('../src/api', () => ({
 import PlayerHost from '../src/playback/PlayerHost';
 import { useLibraryStore } from '../src/store/libraryStore';
 import { usePlayerStore } from '../src/store/playerStore';
+import { resolveLyricSeekTime } from '../src/utils/lyric';
 
 const INITIAL_PLAYER_STATE = usePlayerStore.getState();
 const INITIAL_LIBRARY_STATE = useLibraryStore.getState();
@@ -878,5 +879,48 @@ describe('队列整理不影响播放', () => {
     expect(mockSetNativeRate).not.toHaveBeenCalled();
     expect(mockSetNativeStatus).not.toHaveBeenCalled();
     expect(mockStopNative).not.toHaveBeenCalled();
+  });
+});
+
+describe('歌词点句跳转', () => {
+  test('暂停状态下按歌词行时间与偏移 seek：只同步原生位置，不改变暂停态、不重新解析', async () => {
+    const [a, b] = makeTracks(2);
+    await playSimple([a, b], 0);
+    await emit({ type: 'ready', durationMs: 180_000 });
+    await emit({ type: 'progress', positionMs: 10_000, durationMs: 180_000 });
+    await act(async () => {
+      player().pause();
+    });
+    await emit({
+      type: 'state',
+      playing: false,
+      playWhenReady: false,
+      playbackState: 3,
+    });
+    expect(player().isPlaying).toBe(false);
+    expect(player().duration).toBe(180);
+
+    mockGetSongUrl.mockClear();
+    mockPrepareTrack.mockClear();
+    mockPlayUrl.mockClear();
+    mockSeekNativeTo.mockClear();
+    mockSetNativePlaying.mockClear();
+
+    const target = resolveLyricSeekTime(22.5, 0.5, player().duration);
+    await act(async () => {
+      player().seekTo(target);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(target).toBe(23);
+    expect(mockSeekNativeTo).toHaveBeenCalledTimes(1);
+    expect(mockSeekNativeTo).toHaveBeenLastCalledWith(23_000);
+    expect(player().progress).toBe(23);
+    expect(player().isPlaying).toBe(false);
+    expect(mockSetNativePlaying).not.toHaveBeenCalled();
+    expect(mockGetSongUrl).not.toHaveBeenCalled();
+    expect(mockPrepareTrack).not.toHaveBeenCalled();
+    expect(mockPlayUrl).not.toHaveBeenCalled();
   });
 });

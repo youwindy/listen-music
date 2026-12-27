@@ -104,3 +104,26 @@ export function clampLyricOffset(sec: number): number {
   const snapped = Math.round(clamped / LYRIC_OFFSET_STEP) * LYRIC_OFFSET_STEP;
   return snapped === 0 ? 0 : snapped;
 }
+
+/**
+ * 把歌词行时间换算成实际播放跳转时间。
+ * 正偏移表示歌词延后出现，因此跳转时间同样加上偏移；结果限制在 [0, duration]。
+ */
+export function resolveLyricSeekTime(
+  lineTime: number,
+  offsetSec = 0,
+  duration = 0,
+): number {
+  if (!Number.isFinite(lineTime)) {
+    return 0;
+  }
+  const safeOffset = Number.isFinite(offsetSec) ? offsetSec : 0;
+  const target = lineTime + safeOffset;
+  if (!Number.isFinite(target) || target <= 0) {
+    return 0;
+  }
+  if (Number.isFinite(duration) && duration > 0) {
+    return Math.min(target, duration);
+  }
+  return target;
+}

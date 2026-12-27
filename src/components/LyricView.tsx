@@ -1,6 +1,13 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,8 +16,12 @@ import {
   type TextStyle,
 } from 'react-native';
 import type { LyricFontSize } from '../store/settingsStore';
+import type { LyricLine } from '../types';
 import { findActiveLyricIndex, mergeLyrics, parseLrc } from '../utils/lyric';
 import { colors, spacing } from '../theme';
+
+/** 用户手动拖动歌词后恢复自动跟随的延迟（毫秒） */
+const FOLLOW_RESUME_DELAY_MS = 3000;
 
 interface Props {
   lrc: string;
@@ -23,6 +34,8 @@ interface Props {
   /** 有译文时是否显示译文行 */
   showTranslation?: boolean;
   loading?: boolean;
+  /** 点击歌词行时回调（参数为该行原始时间戳与下标，偏移换算由调用方处理） */
+  onSeek?: (lineTimeSec: number, lineIndex: number) => void;
 }
 
 interface RowLayout {
@@ -30,7 +43,7 @@ interface RowLayout {
   height: number;
 }
 
-/** 滚动歌词视图：按当前播放进度高亮并自动滚动，支持字号、译文与偏移。 */
+/** 滚动歌词视图：按当前播放进度高亮并自动滚动，支持字号、译文、偏移与点句跳转。 */
 export default function LyricView({
   lrc,
   translation = '',
@@ -39,6 +52,7 @@ export default function LyricView({
   fontSize = 'normal',
   showTranslation = true,
   loading,
+  onSeek,
 }: Props) {
   const baseLines = useMemo(() => parseLrc(lrc), [lrc]);
   const lines = useMemo(
@@ -49,25 +63,67 @@ export default function LyricView({
   const activeIndex = findActiveLyricIndex(lines, currentTime - offsetSec);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const rowLayouts = useRef<Record<number, RowLayout>>({});
+  const boxHeightRef = useRef(0);
+  const activeIndexRef = useRef(activeIndex);
+  activeIndexRef.current = activeIndex;
+  const followSuspendedRef = useRef(false);
+  const userDraggingRef = useRef(false);
+  const followTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [boxHeight, setBoxHeight] = useState(0);
   const [layoutTick, setLayoutTick] = useState(0);
   const sizeStyles = SIZE_STYLES[fontSize];
 
-  useEffect(() => {
-    if (activeIndex < 0 || boxHeight <= 0) {
+  const clearFollowTimer = useCallback(() => {
+    if (followTimerRef.current !== null) {
+      clearTimeout(followTimerRef.current);
+      followTimerRef.current = null;
+    }
+  }, []);
+
+  /** 把指定行（含译文）的中心滚动到视口中心 */
+  const scrollToLine = useCallback((index: number, animated: boolean) => {
+    if (index < 0) {
       return;
     }
-    const layout = rowLayouts.current[activeIndex];
+    const height = boxHeightRef.current;
+    if (height <= 0) {
+      return;
+    }
+    const layout = rowLayouts.current[index];
     if (!layout) {
       return;
     }
-    // 把当前高亮行（含译文行）的中心滚动到视口中心
-    const y = Math.max(0, layout.y - (boxHeight - layout.height) / 2);
-    scrollRef.current?.scrollTo({ y, animated: true });
-  }, [activeIndex, boxHeight, layoutTick, fontSize, showTranslation, lines]);
+    const y = Math.max(0, layout.y - (height - layout.height) / 2);
+    scrollRef.current?.scrollTo({ y, animated });
+  }, []);
+
+  // 切歌（歌词变化）时恢复跟随
+  useEffect(() => {
+    clearFollowTimer();
+    followSuspendedRef.current = false;
+    userDraggingRef.current = false;
+  }, [lrc, clearFollowTimer]);
+
+  useEffect(() => {
+    if (followSuspendedRef.current) {
+      return;
+    }
+    scrollToLine(activeIndex, true);
+  }, [
+    activeIndex,
+    boxHeight,
+    layoutTick,
+    fontSize,
+    showTranslation,
+    lines,
+    scrollToLine,
+  ]);
+
+  useEffect(() => clearFollowTimer, [clearFollowTimer]);
 
   const onBoxLayout = (event: LayoutChangeEvent) => {
     const height = event.nativeEvent.layout.height;
+    boxHeightRef.current = height;
     setBoxHeight(prev => (Math.abs(prev - height) < 0.5 ? prev : height));
   };
 
@@ -83,6 +139,50 @@ export default function LyricView({
     }
     rowLayouts.current[index] = { y, height };
     setLayoutTick(tick => tick + 1);
+  };
+
+  const handleScrollBeginDrag = () => {
+    userDraggingRef.current = true;
+    clearFollowTimer();
+    followSuspendedRef.current = true;
+  };
+
+  const scheduleFollowResume = () => {
+    clearFollowTimer();
+    followSuspendedRef.current = true;
+    followTimerRef.current = setTimeout(() => {
+      followTimerRef.current = null;
+      userDraggingRef.current = false;
+      followSuspendedRef.current = false;
+      scrollToLine(activeIndexRef.current, true);
+    }, FOLLOW_RESUME_DELAY_MS);
+  };
+
+  // 只在用户拖动开始的滚动结束后计时；程序自动滚动触发的 momentum 事件不打断跟随
+  const handleScrollEndDrag = () => {
+    if (!userDraggingRef.current) {
+      return;
+    }
+    scheduleFollowResume();
+  };
+
+  const handleMomentumScrollEnd = () => {
+    if (!userDraggingRef.current) {
+      return;
+    }
+    userDraggingRef.current = false;
+    scheduleFollowResume();
+  };
+
+  const handleLinePress = (line: LyricLine, index: number) => {
+    if (!onSeek) {
+      return;
+    }
+    clearFollowTimer();
+    followSuspendedRef.current = false;
+    userDraggingRef.current = false;
+    scrollToLine(index, true);
+    onSeek(line.time, index);
   };
 
   if (loading) {
@@ -119,15 +219,26 @@ export default function LyricView({
       ref={scrollRef}
       style={styles.scroll}
       onLayout={onBoxLayout}
+      onScrollBeginDrag={handleScrollBeginDrag}
+      onScrollEndDrag={handleScrollEndDrag}
+      onMomentumScrollEnd={handleMomentumScrollEnd}
       contentContainerStyle={{ paddingVertical: padding }}
       showsVerticalScrollIndicator={false}>
       {lines.map((line, i) => {
         const active = i === activeIndex;
         return (
-          <View
+          <Pressable
             key={`${i}-${line.time}`}
-            style={styles.row}
-            onLayout={onRowLayout(i)}>
+            style={({ pressed }) => [
+              styles.row,
+              pressed && onSeek && styles.rowPressed,
+            ]}
+            onLayout={onRowLayout(i)}
+            disabled={!onSeek}
+            accessibilityRole={onSeek ? 'button' : undefined}
+            accessibilityLabel={onSeek ? `跳到：${line.text}` : undefined}
+            accessibilityState={onSeek ? { selected: active } : undefined}
+            onPress={() => handleLinePress(line, i)}>
             <Text
               numberOfLines={2}
               style={[
@@ -145,7 +256,7 @@ export default function LyricView({
                 {line.translation}
               </Text>
             ) : null}
-          </View>
+          </Pressable>
         );
       })}
     </ScrollView>
@@ -171,6 +282,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: 7,
     alignItems: 'center',
+  },
+  rowPressed: {
+    opacity: 0.65,
   },
   lineText: {
     textAlign: 'center',
