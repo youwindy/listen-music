@@ -53,3 +53,54 @@ export function findActiveLyricIndex(lines: LyricLine[], time: number): number {
   }
   return ans;
 }
+
+/** 原文行与译文行匹配的时间容差（秒） */
+export const LYRIC_TRANSLATION_TOLERANCE_SEC = 0.2;
+/** 歌词偏移步进与最大绝对值（秒） */
+export const LYRIC_OFFSET_STEP = 0.5;
+export const LYRIC_OFFSET_MAX = 5;
+
+/** 翻译 LRC 是否包含可展示的时间轴歌词。 */
+export function hasLyricTranslation(translation: string): boolean {
+  return parseLrc(translation).length > 0;
+}
+
+/**
+ * 把翻译 LRC 按时间戳合并到原文歌词行：取容差内时间最近的一条译文，
+ * 没有匹配译文时保持原行不变。
+ */
+export function mergeLyrics(
+  lines: LyricLine[],
+  translation: string,
+  tolerance = LYRIC_TRANSLATION_TOLERANCE_SEC,
+): LyricLine[] {
+  if (lines.length === 0 || !translation.trim()) {
+    return lines;
+  }
+  const transLines = parseLrc(translation);
+  if (transLines.length === 0) {
+    return lines;
+  }
+  return lines.map(line => {
+    let best: LyricLine | null = null;
+    let bestDiff = Infinity;
+    for (const candidate of transLines) {
+      const diff = Math.abs(candidate.time - line.time);
+      if (diff <= tolerance + 1e-9 && diff < bestDiff) {
+        best = candidate;
+        bestDiff = diff;
+      }
+    }
+    return best ? { ...line, translation: best.text } : line;
+  });
+}
+
+/** 规范化歌词偏移：限制在 ±5s 内并吸附到 0.5s 步进。 */
+export function clampLyricOffset(sec: number): number {
+  if (!Number.isFinite(sec)) {
+    return 0;
+  }
+  const clamped = Math.max(-LYRIC_OFFSET_MAX, Math.min(LYRIC_OFFSET_MAX, sec));
+  const snapped = Math.round(clamped / LYRIC_OFFSET_STEP) * LYRIC_OFFSET_STEP;
+  return snapped === 0 ? 0 : snapped;
+}

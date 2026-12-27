@@ -32,6 +32,7 @@ interface NativeMusicPlayback {
   replay: () => void;
   stop: () => void;
   setStatus: (text: string) => void;
+  setRate: (rate: number) => void;
 }
 
 const native: NativeMusicPlayback | undefined =
@@ -110,6 +111,21 @@ export function stopNative(): void {
   }
   try {
     native.stop();
+  } catch {
+    // ignore
+  }
+}
+
+/** 设置原生播放倍速（0.5 ~ 2.0；服务未运行时原生会记住，下次 play 生效） */
+export function setNativeRate(rate: number): void {
+  if (!native) {
+    return;
+  }
+  const safe = Number.isFinite(rate)
+    ? Math.max(0.5, Math.min(2, rate))
+    : 1;
+  try {
+    native.setRate(safe);
   } catch {
     // ignore
   }

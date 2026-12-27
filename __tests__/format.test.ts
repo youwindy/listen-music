@@ -1,8 +1,11 @@
 import {
   artistsText,
   formatBytes,
+  formatCountdown,
   formatDate,
   formatDurationMs,
+  formatLyricOffset,
+  formatPlaybackRate,
   formatTime,
 } from '../src/utils/format';
 
@@ -79,5 +82,42 @@ describe('formatDate', () => {
     expect(formatDate('2026-01-02T12:00:00')).toBe('2026-01-02');
     expect(formatDate('2026-09-08T01:02:03')).toBe('2026-09-08');
     expect(formatDate('2026-12-31T23:59:59.999')).toBe('2026-12-31');
+  });
+});
+
+describe('formatCountdown', () => {
+  test('毫秒向上取整为 mm:ss，非正数与非法值归零', () => {
+    expect(formatCountdown(15 * 60 * 1000)).toBe('15:00');
+    expect(formatCountdown(14 * 60 * 1000 + 59999)).toBe('15:00');
+    expect(formatCountdown(59 * 1000 + 1)).toBe('01:00');
+    expect(formatCountdown(1000)).toBe('00:01');
+    expect(formatCountdown(1)).toBe('00:01');
+    expect(formatCountdown(0)).toBe('00:00');
+    expect(formatCountdown(-500)).toBe('00:00');
+    expect(formatCountdown(NaN)).toBe('00:00');
+    expect(formatCountdown(Infinity)).toBe('00:00');
+  });
+});
+
+describe('formatPlaybackRate', () => {
+  test('整数倍速保留一位小数，其余原样展示；非法值回退 1.0x', () => {
+    expect(formatPlaybackRate(1)).toBe('1.0x');
+    expect(formatPlaybackRate(2)).toBe('2.0x');
+    expect(formatPlaybackRate(0.75)).toBe('0.75x');
+    expect(formatPlaybackRate(1.25)).toBe('1.25x');
+    expect(formatPlaybackRate(1.5)).toBe('1.5x');
+    expect(formatPlaybackRate(0)).toBe('1.0x');
+    expect(formatPlaybackRate(NaN)).toBe('1.0x');
+  });
+});
+
+describe('formatLyricOffset', () => {
+  test('零值显示 0.0s，正数带加号，负数带减号', () => {
+    expect(formatLyricOffset(0)).toBe('0.0s');
+    expect(formatLyricOffset(0.5)).toBe('+0.5s');
+    expect(formatLyricOffset(1.5)).toBe('+1.5s');
+    expect(formatLyricOffset(-0.5)).toBe('-0.5s');
+    expect(formatLyricOffset(-5)).toBe('-5.0s');
+    expect(formatLyricOffset(NaN)).toBe('0.0s');
   });
 });

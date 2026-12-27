@@ -4,6 +4,10 @@ import { storageGet, storageSet } from '../services/storage';
 import { useLibraryStore } from './libraryStore';
 
 export type RepeatMode = 'off' | 'all' | 'one';
+export type SleepTimerMode = 'duration' | 'track-end';
+
+export const MIN_PLAYBACK_RATE = 0.5;
+export const MAX_PLAYBACK_RATE = 2.0;
 
 const STORAGE_KEY = 'listenmusic.player.v1';
 /** 播放进度节流保存间隔（毫秒） */
@@ -38,6 +42,14 @@ interface PlayerState {
   error: string | null;
   /** 短暂提示（如自动跳过） */
   notice: string | null;
+  /** 睡眠定时模式（仅本次运行有效，不写入会话） */
+  sleepTimerMode: SleepTimerMode | null;
+  /** 定时模式到期时间戳（毫秒） */
+  sleepTimerEndsAt: number | null;
+  /** 定时模式选中的分钟数（用于弹层回显） */
+  sleepTimerMinutes: number | null;
+  /** 播放倍速（仅本次运行有效，默认 1.0） */
+  playbackRate: number;
   /** 每次请求播放新曲目时递增，PlayerHost 据此重新解析地址 */
   requestSeq: number;
   /** 每次 seek 请求递增 */
@@ -63,6 +75,12 @@ interface PlayerState {
   setError: (error: string | null) => void;
   setNotice: (notice: string | null) => void;
   setPlaying: (playing: boolean) => void;
+  /** 开启按分钟倒计时的睡眠定时 */
+  setSleepTimer: (minutes: number) => void;
+  /** 开启「播完当前曲」睡眠定时 */
+  setSleepTimerTrackEnd: () => void;
+  clearSleepTimer: () => void;
+  setPlaybackRate: (rate: number) => void;
   seekTo: (sec: number) => void;
   /** 重新解析当前曲并从当前进度继续播放（冷启动恢复 / 失败重试） */
   retry: () => void;
@@ -176,6 +194,10 @@ export const usePlayerStore = create<PlayerState>()((set, get) => ({
   sourceUrl: null,
   error: null,
   notice: null,
+  sleepTimerMode: null,
+  sleepTimerEndsAt: null,
+  sleepTimerMinutes: null,
+  playbackRate: 1,
   requestSeq: 0,
   seekSeq: 0,
   seekTime: 0,
@@ -403,6 +425,43 @@ export const usePlayerStore = create<PlayerState>()((set, get) => ({
   setNotice: notice => set({ notice }),
   setPlaying: playing => set({ isPlaying: playing }),
 
+  setSleepTimer: minutes => {
+    if (!Number.isFinite(minutes) || minutes <= 0) {
+      return;
+    }
+    const safeMinutes = Math.max(1, Math.round(minutes));
+    set({
+      sleepTimerMode: 'duration',
+      sleepTimerMinutes: safeMinutes,
+      sleepTimerEndsAt: Date.now() + safeMinutes * 60 * 1000,
+    });
+  },
+
+  setSleepTimerTrackEnd: () =>
+    set({
+      sleepTimerMode: 'track-end',
+      sleepTimerMinutes: null,
+      sleepTimerEndsAt: null,
+    }),
+
+  clearSleepTimer: () =>
+    set({
+      sleepTimerMode: null,
+      sleepTimerMinutes: null,
+      sleepTimerEndsAt: null,
+    }),
+
+  setPlaybackRate: rate => {
+    if (!Number.isFinite(rate)) {
+      return;
+    }
+    const clamped = Math.max(
+      MIN_PLAYBACK_RATE,
+      Math.min(MAX_PLAYBACK_RATE, rate),
+    );
+    set({ playbackRate: Math.round(clamped * 100) / 100 });
+  },
+
   seekTo: sec => {
     const { duration } = get();
     const target = Math.max(0, Math.min(sec, duration > 0 ? duration : sec));
@@ -434,6 +493,9 @@ export const usePlayerStore = create<PlayerState>()((set, get) => ({
       isPlaying: false,
       isLoading: false,
       sourceUrl: null,
+      sleepTimerMode: null,
+      sleepTimerMinutes: null,
+      sleepTimerEndsAt: null,
     }),
 
   removeFromQueue: index => {
@@ -490,6 +552,9 @@ export const usePlayerStore = create<PlayerState>()((set, get) => ({
       sourceUrl: null,
       error: null,
       notice: null,
+      sleepTimerMode: null,
+      sleepTimerMinutes: null,
+      sleepTimerEndsAt: null,
     });
   },
 }));

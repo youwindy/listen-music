@@ -16,6 +16,9 @@ object MusicPlaybackState {
     /** 通知栏 / 媒体卡片副标题状态（加载中 / 失败重试提示）；为空时显示歌手名 */
     @Volatile var statusText: String = ""
 
+    /** 期望播放倍速（1.0 为原速；仅本次进程运行内有效，服务重建后仍沿用） */
+    @Volatile var playbackRate: Float = 1f
+
     /** 服务是否已经在运行（用于避免重复 startForegroundService） */
     @Volatile var serviceRunning: Boolean = false
 

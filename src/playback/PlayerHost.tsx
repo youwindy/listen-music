@@ -8,6 +8,7 @@ import {
   replayNative,
   seekNativeTo,
   setNativePlaying,
+  setNativeRate,
   setNativeStatus,
   stopNative,
   type MusicPlayerEvent,
@@ -30,6 +31,9 @@ export default function PlayerHost() {
   const requestSeq = usePlayerStore(s => s.requestSeq);
   const seekSeq = usePlayerStore(s => s.seekSeq);
   const isPlaying = usePlayerStore(s => s.isPlaying);
+  const playbackRate = usePlayerStore(s => s.playbackRate);
+  const sleepTimerMode = usePlayerStore(s => s.sleepTimerMode);
+  const sleepTimerEndsAt = usePlayerStore(s => s.sleepTimerEndsAt);
 
   const failCountRef = useRef(0);
   const retriedRef = useRef(false);
@@ -37,6 +41,12 @@ export default function PlayerHost() {
   const hasNativeUrlRef = useRef(false);
   /** 每次开始新解析 / 停止 / 切歌时递增，在途异步结果只在代号一致时生效 */
   const playbackTokenRef = useRef(0);
+
+  /** 交给原生播放前同步当前倍速（原生 handlePlayUrl 也会按共享状态重新应用，双保险） */
+  const startNativePlayback = (url: string, startPositionMs: number) => {
+    setNativeRate(usePlayerStore.getState().playbackRate);
+    playUrl(url, startPositionMs);
+  };
 
   const trackKey = track?.key;
   const trackUrlId = track?.urlId;
@@ -50,6 +60,17 @@ export default function PlayerHost() {
 
   onEndedRef.current = () => {
     const st = usePlayerStore.getState();
+    if (st.sleepTimerMode === 'track-end') {
+      // 「播完当前曲」优先于单曲循环 / 列表循环 / 随机：不重播也不切下一首
+      if (st.duration > 0) {
+        st.setProgress(st.duration);
+      }
+      st.setLoading(false);
+      st.setPlaying(false);
+      st.clearSleepTimer();
+      st.setNotice('播完当前曲，睡眠定时结束');
+      return;
+    }
     if (st.repeat === 'one') {
       replayNative();
       st.setProgress(0);
@@ -150,7 +171,7 @@ export default function PlayerHost() {
             curState.setSourceUrl(url);
             curState.setError(null);
             curState.setLoading(true);
-            playUrl(url, startMs);
+            startNativePlayback(url, startMs);
             if (!usePlayerStore.getState().isPlaying) {
               setNativePlaying(false);
             }
@@ -313,7 +334,7 @@ export default function PlayerHost() {
           const startMs = Math.max(0, Math.round(cur.progress * 1000));
           cur.setSourceUrl(url);
           // 新歌 progress 为 0；恢复会话 / 失败重试时从当前进度继续播放
-          playUrl(url, startMs);
+          startNativePlayback(url, startMs);
           // 解析期间用户若在 App 内暂停，则保持暂停
           if (!usePlayerStore.getState().isPlaying) {
             setNativePlaying(false);
@@ -340,6 +361,47 @@ export default function PlayerHost() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trackKey, trackUrlId, trackSource, requestSeq]);
+
+  /* ---------------- 播放倍速 / 睡眠定时 ---------------- */
+
+  useEffect(() => {
+    setNativeRate(playbackRate);
+  }, [playbackRate]);
+
+  useEffect(() => {
+    if (sleepTimerMode !== 'duration' || sleepTimerEndsAt == null) {
+      return;
+    }
+    const check = () => {
+      if (Date.now() < sleepTimerEndsAt) {
+        return;
+      }
+      const st = usePlayerStore.getState();
+      if (st.sleepTimerMode !== 'duration' || st.sleepTimerEndsAt !== sleepTimerEndsAt) {
+        return;
+      }
+      const active = st.isPlaying || st.isLoading;
+      st.clearSleepTimer();
+      if (!active) {
+        // 用户此前已手动暂停：只清除到期的定时，不改变播放状态也不弹提示
+        return;
+      }
+      // 作废在途的地址解析 / 报错重试，避免到点后晚到的地址又把歌播起来
+      playbackTokenRef.current += 1;
+      retriedRef.current = false;
+      const hadSource = !!st.sourceUrl;
+      st.setLoading(false);
+      st.setPlaying(false);
+      st.setNotice('睡眠定时已到，已暂停播放');
+      if (!hadSource) {
+        // 加载中到点：原生通知仍处于解析提示，改为可点击继续播放的暂停态提示
+        setNativeStatus('睡眠定时已到 · 点播放继续');
+      }
+    };
+    check();
+    const timer = setInterval(check, 1000);
+    return () => clearInterval(timer);
+  }, [sleepTimerMode, sleepTimerEndsAt]);
 
   /* ---------------- App 内播放 / 暂停 → 原生 ---------------- */
   useEffect(() => {

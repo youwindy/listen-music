@@ -58,4 +58,12 @@ export interface SavedPlaylist extends PlaylistInfo {
 export interface LyricLine {
   time: number;
   text: string;
+  /** 翻译歌词（无匹配译文时缺省） */
+  translation?: string;
+}
+
+/** 歌词接口统一返回：原文 LRC 与可选的翻译 LRC。 */
+export interface LyricResult {
+  lrc: string;
+  translation: string;
 }

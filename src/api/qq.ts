@@ -1,5 +1,5 @@
 import { QQ_HOT_CHART_ID } from '../config';
-import type { PlaylistInfo, Track, TrackUrlInput } from '../types';
+import type { LyricResult, PlaylistInfo, Track, TrackUrlInput } from '../types';
 import { ApiError, fetchJson } from './http';
 
 /**
@@ -490,14 +490,14 @@ export async function getSongUrl(
 
 /* ------------------------------ 歌词 ------------------------------ */
 
-const lyricCache = new Map<string, string>();
+const lyricCache = new Map<string, LyricResult>();
 
 export async function getLyric(
   track: Pick<Track, 'lyricId'>,
-): Promise<string> {
+): Promise<LyricResult> {
   const id = String(track.lyricId || '').trim();
   if (!id) {
-    return '';
+    return { lrc: '', translation: '' };
   }
   const hit = lyricCache.get(id);
   if (hit !== undefined) {
@@ -535,10 +535,11 @@ export async function getLyric(
       text = cached.detail.lyric;
     }
   }
+  const result: LyricResult = { lrc: text, translation: '' };
   if (text) {
-    lyricCache.set(id, text);
+    lyricCache.set(id, result);
   }
-  return text;
+  return result;
 }
 
 /* ------------------------------ 封面 ------------------------------ */

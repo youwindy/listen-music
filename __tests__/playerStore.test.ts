@@ -719,3 +719,117 @@ describe('会话持久化', () => {
     expect(playerStorageCalls()).toHaveLength(0);
   });
 });
+
+describe('睡眠定时与播放倍速', () => {
+  test('默认无定时、1.0x；设置倒计时按当前时间计算到期时间', () => {
+    expect(player().sleepTimerMode).toBeNull();
+    expect(player().sleepTimerEndsAt).toBeNull();
+    expect(player().sleepTimerMinutes).toBeNull();
+    expect(player().playbackRate).toBe(1);
+
+    player().setSleepTimer(30);
+    expect(player().sleepTimerMode).toBe('duration');
+    expect(player().sleepTimerMinutes).toBe(30);
+    expect(player().sleepTimerEndsAt).toBe(BASE_TIME + 30 * 60 * 1000);
+
+    player().setSleepTimerTrackEnd();
+    expect(player().sleepTimerMode).toBe('track-end');
+    expect(player().sleepTimerMinutes).toBeNull();
+    expect(player().sleepTimerEndsAt).toBeNull();
+
+    player().clearSleepTimer();
+    expect(player().sleepTimerMode).toBeNull();
+    expect(player().sleepTimerMinutes).toBeNull();
+    expect(player().sleepTimerEndsAt).toBeNull();
+  });
+
+  test('非法定时分钟数忽略，不覆盖现有定时', () => {
+    player().setSleepTimer(0);
+    player().setSleepTimer(-5);
+    expect(player().sleepTimerMode).toBeNull();
+
+    player().setSleepTimer(15);
+    const endsAt = player().sleepTimerEndsAt;
+    player().setSleepTimer(NaN);
+    player().setSleepTimer(0);
+    expect(player().sleepTimerMode).toBe('duration');
+    expect(player().sleepTimerMinutes).toBe(15);
+    expect(player().sleepTimerEndsAt).toBe(endsAt);
+  });
+
+  test('手动暂停、切歌、开始新队列保留定时；停止、清空队列或移除最后一项取消定时', () => {
+    const [a, b] = makeTracks(['a', 'b']);
+    player().playQueue([a, b], 0);
+    player().setSleepTimer(20);
+
+    player().pause();
+    expect(player().sleepTimerMode).toBe('duration');
+    player().playAt(1);
+    expect(player().sleepTimerMode).toBe('duration');
+    player().playQueue([a], 0);
+    expect(player().sleepTimerMode).toBe('duration');
+
+    player().stop();
+    expect(player().sleepTimerMode).toBeNull();
+    expect(player().sleepTimerEndsAt).toBeNull();
+    expect(player().sleepTimerMinutes).toBeNull();
+
+    player().setSleepTimerTrackEnd();
+    player().clearQueue();
+    expect(player().sleepTimerMode).toBeNull();
+    expect(player().sleepTimerEndsAt).toBeNull();
+
+    player().playQueue([a], 0);
+    player().setSleepTimer(15);
+    player().removeFromQueue(0);
+    expect(player().queue).toEqual([]);
+    expect(player().sleepTimerMode).toBeNull();
+    expect(player().sleepTimerEndsAt).toBeNull();
+  });
+
+  test('setPlaybackRate 限制在 0.5x ~ 2.0x，非法值忽略', () => {
+    player().setPlaybackRate(1.25);
+    expect(player().playbackRate).toBe(1.25);
+
+    player().setPlaybackRate(9);
+    expect(player().playbackRate).toBe(2);
+
+    player().setPlaybackRate(0.1);
+    expect(player().playbackRate).toBe(0.5);
+
+    player().setPlaybackRate(1.333);
+    expect(player().playbackRate).toBe(1.33);
+
+    player().setPlaybackRate(NaN);
+    player().setPlaybackRate(Infinity);
+    expect(player().playbackRate).toBe(1.33);
+  });
+
+  test('定时与倍速不写入持久化会话，冷启动恢复后仍为默认值', async () => {
+    const [a] = makeTracks(['a']);
+    await hydrateWith({ queue: [a], index: 0, progress: 10, duration: 180 });
+    await jest.advanceTimersByTimeAsync(150);
+    mockStorageSet.mockClear();
+
+    player().setPlaybackRate(1.5);
+    player().setSleepTimer(15);
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(playerStorageCalls()).toHaveLength(0);
+
+    // 模拟冷启动：重新加载 store 模块后从持久化会话恢复
+    await loadSecondHydrate({
+      queue: [a],
+      index: 0,
+      progress: 10,
+      duration: 180,
+      playbackRate: 1.5,
+      sleepTimerMode: 'duration',
+      sleepTimerEndsAt: BASE_TIME + 60_000,
+      sleepTimerMinutes: 15,
+    });
+    expect(player().playbackRate).toBe(1);
+    expect(player().sleepTimerMode).toBeNull();
+    expect(player().sleepTimerEndsAt).toBeNull();
+    expect(player().sleepTimerMinutes).toBeNull();
+  });
+});

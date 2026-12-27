@@ -13,6 +13,7 @@ const mockPlayUrl = jest.fn();
 const mockReplayNative = jest.fn();
 const mockSeekNativeTo = jest.fn();
 const mockSetNativePlaying = jest.fn();
+const mockSetNativeRate = jest.fn();
 const mockSetNativeStatus = jest.fn();
 const mockStopNative = jest.fn();
 
@@ -41,6 +42,7 @@ jest.mock('../src/services/musicPlayer', () => ({
   replayNative: (...args: unknown[]) => mockReplayNative(...args),
   seekNativeTo: (...args: unknown[]) => mockSeekNativeTo(...args),
   setNativePlaying: (...args: unknown[]) => mockSetNativePlaying(...args),
+  setNativeRate: (...args: unknown[]) => mockSetNativeRate(...args),
   setNativeStatus: (...args: unknown[]) => mockSetNativeStatus(...args),
   stopNative: (...args: unknown[]) => mockStopNative(...args),
 }));
@@ -137,6 +139,7 @@ beforeEach(async () => {
   mockReplayNative.mockReset();
   mockSeekNativeTo.mockReset();
   mockSetNativePlaying.mockReset();
+  mockSetNativeRate.mockReset();
   mockSetNativeStatus.mockReset();
   mockStopNative.mockReset();
   mockAddMusicPlayerListener.mockClear();
@@ -678,5 +681,163 @@ describe('地址不可用与自动跳过', () => {
     expect(player().error).toBeNull();
     expect(player().isPlaying).toBe(true);
     expect(player().index).toBe(0);
+  });
+});
+
+describe('播放倍速', () => {
+  test('挂载同步默认倍速，切换倍速后立即同步原生，切歌解析后再次应用', async () => {
+    expect(mockSetNativeRate).toHaveBeenLastCalledWith(1);
+
+    const [a, b] = makeTracks(2);
+    await playSimple([a, b], 0);
+    expect(player().playbackRate).toBe(1);
+
+    mockSetNativeRate.mockClear();
+    await act(async () => {
+      player().setPlaybackRate(1.5);
+    });
+    expect(player().playbackRate).toBe(1.5);
+    expect(mockSetNativeRate).toHaveBeenLastCalledWith(1.5);
+    expect(mockSetNativeRate).toHaveBeenCalledTimes(1);
+
+    // 切歌解析成功后，在 playUrl 之前再次同步当前倍速
+    mockSetNativeRate.mockClear();
+    mockPlayUrl.mockClear();
+    await act(async () => {
+      player().playAt(1);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockPlayUrl).toHaveBeenLastCalledWith(
+      'https://cdn.test/t2.mp3',
+      0,
+    );
+    expect(mockSetNativeRate).toHaveBeenLastCalledWith(1.5);
+  });
+});
+
+describe('睡眠定时', () => {
+  test('定时到点：暂停播放、清除定时并提示，下次播放仍沿原进度', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+    try {
+      const [a, b] = makeTracks(2);
+      await playSimple([a, b], 0);
+      await emit({ type: 'ready', durationMs: 180_000 });
+      mockSetNativePlaying.mockClear();
+
+      await act(async () => {
+        player().setSleepTimer(15);
+      });
+      expect(player().sleepTimerMode).toBe('duration');
+      expect(player().sleepTimerMinutes).toBe(15);
+      expect(player().sleepTimerEndsAt).toBe(Date.now() + 15 * 60_000);
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15 * 60_000 - 1000);
+      });
+      expect(player().isPlaying).toBe(true);
+      expect(player().sleepTimerMode).toBe('duration');
+      expect(mockSetNativePlaying).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1000);
+      });
+      expect(player().sleepTimerMode).toBeNull();
+      expect(player().sleepTimerMinutes).toBeNull();
+      expect(player().sleepTimerEndsAt).toBeNull();
+      expect(player().isPlaying).toBe(false);
+      expect(player().isLoading).toBe(false);
+      expect(player().notice).toBe('睡眠定时已到，已暂停播放');
+      expect(player().sourceUrl).toBe('https://cdn.test/t1.mp3');
+      expect(mockSetNativePlaying).toHaveBeenLastCalledWith(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('加载地址途中定时到点：取消在途解析，旧地址返回后不会拉起播放', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+    try {
+      const [a] = makeTracks(1);
+      const pending = deferred<string | null>();
+      mockGetSongUrl.mockReturnValueOnce(pending.promise);
+      await act(async () => {
+        player().playQueue([a], 0);
+        player().setSleepTimer(1);
+      });
+      expect(player().isLoading).toBe(true);
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(60_000);
+      });
+      expect(player().sleepTimerMode).toBeNull();
+      expect(player().isLoading).toBe(false);
+      expect(player().isPlaying).toBe(false);
+      expect(player().notice).toBe('睡眠定时已到，已暂停播放');
+      expect(mockSetNativeStatus).toHaveBeenLastCalledWith(
+        '睡眠定时已到 · 点播放继续',
+      );
+
+      await act(async () => {
+        pending.resolve('https://cdn.test/late.mp3');
+      });
+      await flush();
+      expect(mockPlayUrl).not.toHaveBeenCalled();
+      expect(player().sourceUrl).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('用户已手动暂停时到点只清除定时，不弹提示', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+    try {
+      const [a] = makeTracks(1);
+      await playSimple([a], 0);
+      await emit({ type: 'ready', durationMs: 180_000 });
+      await act(async () => {
+        player().pause();
+        player().setSleepTimer(1);
+      });
+      expect(player().isPlaying).toBe(false);
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(60_000);
+      });
+      expect(player().sleepTimerMode).toBeNull();
+      expect(player().isPlaying).toBe(false);
+      expect(player().notice).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('播完当前曲优先于单曲循环：不重播不切歌，清除定时并提示', async () => {
+    const [a, b] = makeTracks(2);
+    await playSimple([a, b], 0);
+    await emit({ type: 'ready', durationMs: 180_000 });
+    await act(async () => {
+      player().cycleMode(); // 列表循环 -> 单曲循环
+      player().setSleepTimerTrackEnd();
+    });
+    expect(player().repeat).toBe('one');
+    expect(player().sleepTimerMode).toBe('track-end');
+
+    mockReplayNative.mockClear();
+    mockGetSongUrl.mockClear();
+    mockPlayUrl.mockClear();
+    await emit({ type: 'ended' });
+
+    expect(mockReplayNative).not.toHaveBeenCalled();
+    expect(mockGetSongUrl).not.toHaveBeenCalled();
+    expect(mockPlayUrl).not.toHaveBeenCalled();
+    expect(player().index).toBe(0);
+    expect(player().isPlaying).toBe(false);
+    expect(player().sleepTimerMode).toBeNull();
+    expect(player().progress).toBe(180);
+    expect(player().notice).toBe('播完当前曲，睡眠定时结束');
   });
 });

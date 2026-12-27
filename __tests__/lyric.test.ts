@@ -1,4 +1,10 @@
-import { findActiveLyricIndex, parseLrc } from '../src/utils/lyric';
+import {
+  clampLyricOffset,
+  findActiveLyricIndex,
+  hasLyricTranslation,
+  mergeLyrics,
+  parseLrc,
+} from '../src/utils/lyric';
 
 describe('parseLrc', () => {
   test('空文本与纯空白返回空数组', () => {
@@ -117,5 +123,77 @@ describe('findActiveLyricIndex', () => {
       { time: 5, text: 'y' },
     ];
     expect(findActiveLyricIndex(dup, 5)).toBe(1);
+  });
+
+  test('歌词偏移：正偏移让歌词延后出现，负偏移让歌词提前出现', () => {
+    const offsetLines = [{ time: 5, text: 'a' }];
+    // 正偏移 +0.5s：进度 5.0 时按 4.5 判定仍未到，进度 5.5 时按 5.0 命中
+    expect(findActiveLyricIndex(offsetLines, 5 - 0.5)).toBe(-1);
+    expect(findActiveLyricIndex(offsetLines, 5.5 - 0.5)).toBe(0);
+    // 负偏移 -0.5s：进度 4.5 时按 5.0 判定提前命中
+    expect(findActiveLyricIndex(offsetLines, 4.5 - -0.5)).toBe(0);
+  });
+});
+
+describe('mergeLyrics', () => {
+  const baseLines = parseLrc('[00:01.00]Hello\n[00:03.00]World\n[00:05.00]End');
+
+  test('空翻译或无时间轴翻译时保持原歌词行不变', () => {
+    expect(mergeLyrics(baseLines, '')).toBe(baseLines);
+    expect(mergeLyrics(baseLines, '纯文本翻译')).toBe(baseLines);
+    expect(mergeLyrics([], '[00:01.00]你好')).toEqual([]);
+  });
+
+  test('按时间戳最近匹配合并译文，容差边界 0.2s 内生效', () => {
+    const translation = [
+      '[00:01.05]你好',
+      '[00:02.80]世界',
+      '[00:05.21]结束',
+    ].join('\n');
+    expect(mergeLyrics(baseLines, translation)).toEqual([
+      { time: 1, text: 'Hello', translation: '你好' },
+      { time: 3, text: 'World', translation: '世界' },
+      { time: 5, text: 'End' },
+    ]);
+  });
+
+  test('多条候选译文时取时间最近的一条，超出容差的行不含 translation 字段', () => {
+    const translation = [
+      '[00:00.80]近',
+      '[00:01.10]更近',
+      '[00:03.50]超时',
+    ].join('\n');
+    const merged = mergeLyrics(baseLines, translation);
+    expect(merged[0].translation).toBe('更近');
+    expect(merged[1]).toEqual({ time: 3, text: 'World' });
+    expect(merged[2]).toEqual({ time: 5, text: 'End' });
+  });
+
+  test('自定义容差生效', () => {
+    const translation = '[00:01.30]较远';
+    expect(mergeLyrics(baseLines, translation)[0].translation).toBeUndefined();
+    expect(mergeLyrics(baseLines, translation, 0.5)[0].translation).toBe('较远');
+  });
+});
+
+describe('hasLyricTranslation', () => {
+  test('仅有时间轴歌词时返回 true，空值或纯文本返回 false', () => {
+    expect(hasLyricTranslation('[00:01.00]你好')).toBe(true);
+    expect(hasLyricTranslation('')).toBe(false);
+    expect(hasLyricTranslation('纯文本翻译')).toBe(false);
+    expect(hasLyricTranslation('[ti:标题]')).toBe(false);
+  });
+});
+
+describe('clampLyricOffset', () => {
+  test('限制在 -5s ~ +5s 并吸附到 0.5s 步进', () => {
+    expect(clampLyricOffset(0)).toBe(0);
+    expect(clampLyricOffset(0.5)).toBe(0.5);
+    expect(clampLyricOffset(0.74)).toBe(0.5);
+    expect(clampLyricOffset(0.76)).toBe(1);
+    expect(clampLyricOffset(9)).toBe(5);
+    expect(clampLyricOffset(-9)).toBe(-5);
+    expect(clampLyricOffset(-0.1)).toBe(0);
+    expect(clampLyricOffset(NaN)).toBe(0);
   });
 });

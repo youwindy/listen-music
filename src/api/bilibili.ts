@@ -1,4 +1,4 @@
-import type { Track } from '../types';
+import type { LyricResult, Track } from '../types';
 import { ApiError, fetchJson } from './http';
 import { md5 } from './md5';
 import * as nt from './netease';
@@ -399,7 +399,7 @@ export async function getSongUrl(
 
 /* ------------------------------ 歌词（同名匹配） ------------------------------ */
 
-const lyricCache = new Map<string, string>();
+const lyricCache = new Map<string, LyricResult>();
 
 function lyricCandidates(rawTitle: string): string[] {
   const title = decodeHtml(rawTitle);
@@ -435,10 +435,10 @@ function lyricCandidates(rawTitle: string): string[] {
 export async function getLyric(track: {
   name?: string;
   artists?: string[];
-}): Promise<string> {
+}): Promise<LyricResult> {
   const rawName = (track.name || '').trim();
   if (!rawName) {
-    return '';
+    return { lrc: '', translation: '' };
   }
   const cacheKey = `${rawName}|${(track.artists || []).join('/')}`;
   const hit = lyricCache.get(cacheKey);
@@ -446,7 +446,7 @@ export async function getLyric(track: {
     return hit;
   }
   const candidates = lyricCandidates(rawName);
-  let text = '';
+  let result: LyricResult = { lrc: '', translation: '' };
   for (const cand of candidates) {
     const target = normalizeName(cand);
     if (!target) {
@@ -464,19 +464,19 @@ export async function getLyric(track: {
       if (!match) {
         continue;
       }
-      const lrc = await nt.getLyric({ lyricId: match.id });
-      if (lrc && lrc.trim()) {
-        text = lrc;
+      const lyric = await nt.getLyric({ lyricId: match.id });
+      if (lyric.lrc && lyric.lrc.trim()) {
+        result = lyric;
         break;
       }
     } catch {
       // 忽略当前候选，继续尝试下一个
     }
   }
-  if (text) {
-    lyricCache.set(cacheKey, text);
+  if (result.lrc) {
+    lyricCache.set(cacheKey, result);
   }
-  return text;
+  return result;
 }
 
 /* ---------------------------- 连通性测试 ---------------------------- */

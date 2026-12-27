@@ -35,6 +35,32 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+/** 剩余毫秒 → 向上取整的 mm:ss（用于倒计时显示） */
+export function formatCountdown(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) {
+    return '00:00';
+  }
+  return formatTime(Math.ceil(ms / 1000));
+}
+
+/** 播放倍速 → 0.75x / 1.0x / 1.25x 等显示文本 */
+export function formatPlaybackRate(rate: number): string {
+  if (!Number.isFinite(rate) || rate <= 0) {
+    return '1.0x';
+  }
+  const text = Number.isInteger(rate) ? rate.toFixed(1) : String(rate);
+  return `${text}x`;
+}
+
+/** 歌词偏移秒数 → +0.5s / 0.0s / -1.0s */
+export function formatLyricOffset(sec: number): string {
+  if (!Number.isFinite(sec) || sec === 0) {
+    return '0.0s';
+  }
+  const rounded = Math.round(sec * 10) / 10;
+  return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)}s`;
+}
+
 /** ISO 时间字符串 → YYYY-MM-DD（无效时返回空字符串） */
 export function formatDate(iso: string): string {
   if (!iso) {

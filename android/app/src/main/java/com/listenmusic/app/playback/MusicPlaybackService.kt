@@ -29,6 +29,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -155,6 +156,10 @@ class MusicPlaybackService : Service() {
                 setHandleAudioBecomingNoisy(true)
                 // 播放期间持有 Partial WakeLock + WifiLock，保证后台 / 息屏不断流
                 setWakeMode(C.WAKE_MODE_NETWORK)
+                // 沿用当前倍速（保持音调不变）
+                setPlaybackParameters(
+                    PlaybackParameters(MusicPlaybackState.playbackRate.coerceIn(0.5f, 2.0f))
+                )
                 addListener(playerListener)
             }
         setupSession()
@@ -197,6 +202,14 @@ class MusicPlaybackService : Service() {
                     updateSessionState()
                     emitProgress(p)
                 }
+            }
+            ACTION_SET_RATE -> {
+                val rate = intent.getFloatExtra(
+                    EXTRA_PLAYBACK_RATE,
+                    MusicPlaybackState.playbackRate
+                ).coerceIn(0.5f, 2.0f)
+                MusicPlaybackState.playbackRate = rate
+                player?.playbackParameters = PlaybackParameters(rate)
             }
             ACTION_REPLAY -> {
                 val p = player
@@ -298,6 +311,10 @@ class MusicPlaybackService : Service() {
             .setArtist(st.artist)
             .build()
         p.setMediaItem(MediaItem.Builder().setUri(url).setMediaMetadata(meta).build())
+        // 切歌 / 重试 / 服务重建后重新应用当前倍速，保证新曲目沿用所选倍速
+        p.playbackParameters = PlaybackParameters(
+            MusicPlaybackState.playbackRate.coerceIn(0.5f, 2.0f)
+        )
         p.prepare()
         if (startPositionMs > 0L) {
             // 冷启动续播 / 重试：从上次保存或当前进度继续
@@ -652,6 +669,7 @@ class MusicPlaybackService : Service() {
         const val ACTION_RESUME = "com.listenmusic.app.playback.RESUME"
         const val ACTION_TOGGLE = "com.listenmusic.app.playback.TOGGLE"
         const val ACTION_SEEK = "com.listenmusic.app.playback.SEEK"
+        const val ACTION_SET_RATE = "com.listenmusic.app.playback.SET_RATE"
         const val ACTION_REPLAY = "com.listenmusic.app.playback.REPLAY"
         const val ACTION_REFRESH = "com.listenmusic.app.playback.REFRESH"
         const val ACTION_STOP = "com.listenmusic.app.playback.STOP"
@@ -667,6 +685,7 @@ class MusicPlaybackService : Service() {
         const val EXTRA_URL = "url"
         const val EXTRA_START_MS = "startMs"
         const val EXTRA_POSITION_MS = "positionMs"
+        const val EXTRA_PLAYBACK_RATE = "playbackRate"
 
         /** 启动 / 投递指令：服务已在前台运行时直接 startService，否则 startForegroundService */
         fun start(context: Context, intent: Intent) {

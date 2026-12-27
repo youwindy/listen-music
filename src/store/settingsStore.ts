@@ -10,16 +10,32 @@ import { storageGet, storageSet } from '../services/storage';
 
 const STORAGE_KEY = 'listenmusic.settings.v1';
 
+export type LyricFontSize = 'small' | 'normal' | 'large' | 'xlarge';
+export const LYRIC_FONT_SIZES: LyricFontSize[] = [
+  'small',
+  'normal',
+  'large',
+  'xlarge',
+];
+export const DEFAULT_LYRIC_FONT_SIZE: LyricFontSize = 'normal';
+export const DEFAULT_LYRIC_TRANSLATION = true;
+
 interface SettingsState {
   provider: ProviderMode;
   /** 应用更新源：镜像优先 / 自动 / 仅官方 */
   updateSource: UpdateSourceMode;
   /** 自定义镜像前缀（已规范化，如 https://gh-proxy.org/；空字符串表示未设置） */
   customMirror: string;
+  /** 歌词字号档位 */
+  lyricFontSize: LyricFontSize;
+  /** 有翻译歌词时是否展示译文 */
+  lyricTranslation: boolean;
   hydrated: boolean;
   setProvider: (value: ProviderMode) => void;
   setUpdateSource: (value: UpdateSourceMode) => void;
   setCustomMirror: (value: string) => void;
+  setLyricFontSize: (value: LyricFontSize) => void;
+  setLyricTranslation: (value: boolean) => void;
   hydrate: () => Promise<void>;
 }
 
@@ -27,6 +43,8 @@ interface PersistedSettings {
   provider: ProviderMode;
   updateSource: UpdateSourceMode;
   customMirror: string;
+  lyricFontSize: LyricFontSize;
+  lyricTranslation: boolean;
 }
 
 function snapshot(state: PersistedSettings): PersistedSettings {
@@ -34,6 +52,8 @@ function snapshot(state: PersistedSettings): PersistedSettings {
     provider: state.provider,
     updateSource: state.updateSource,
     customMirror: state.customMirror,
+    lyricFontSize: state.lyricFontSize,
+    lyricTranslation: state.lyricTranslation,
   };
 }
 
@@ -65,10 +85,28 @@ function normalizeCustomMirror(value: unknown): string {
   return typeof value === 'string' ? normalizeMirrorPrefix(value) : '';
 }
 
+function normalizeLyricFontSize(value: unknown): LyricFontSize {
+  if (
+    value === 'small' ||
+    value === 'normal' ||
+    value === 'large' ||
+    value === 'xlarge'
+  ) {
+    return value;
+  }
+  return DEFAULT_LYRIC_FONT_SIZE;
+}
+
+function normalizeLyricTranslation(value: unknown): boolean {
+  return typeof value === 'boolean' ? value : DEFAULT_LYRIC_TRANSLATION;
+}
+
 export const useSettingsStore = create<SettingsState>()((set, get) => ({
   provider: DEFAULT_PROVIDER,
   updateSource: DEFAULT_UPDATE_SOURCE,
   customMirror: '',
+  lyricFontSize: DEFAULT_LYRIC_FONT_SIZE,
+  lyricTranslation: DEFAULT_LYRIC_TRANSLATION,
   hydrated: false,
   setProvider: value => {
     const provider = normalizeProvider(value);
@@ -85,6 +123,16 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ customMirror });
     persist(snapshot({ ...get(), customMirror }));
   },
+  setLyricFontSize: value => {
+    const lyricFontSize = normalizeLyricFontSize(value);
+    set({ lyricFontSize });
+    persist(snapshot({ ...get(), lyricFontSize }));
+  },
+  setLyricTranslation: value => {
+    const lyricTranslation = normalizeLyricTranslation(value);
+    set({ lyricTranslation });
+    persist(snapshot({ ...get(), lyricTranslation }));
+  },
   hydrate: async () => {
     if (get().hydrated) {
       return;
@@ -93,11 +141,15 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       provider?: string;
       updateSource?: string;
       customMirror?: string;
+      lyricFontSize?: string;
+      lyricTranslation?: unknown;
     }>(STORAGE_KEY);
     set({
       provider: normalizeProvider(saved?.provider),
       updateSource: normalizeUpdateSource(saved?.updateSource),
       customMirror: normalizeCustomMirror(saved?.customMirror),
+      lyricFontSize: normalizeLyricFontSize(saved?.lyricFontSize),
+      lyricTranslation: normalizeLyricTranslation(saved?.lyricTranslation),
       hydrated: true,
     });
   },

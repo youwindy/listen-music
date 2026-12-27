@@ -1,6 +1,7 @@
 import { QQ_HOT_CHART_ID, type ProviderMode } from '../config';
 import { useSettingsStore } from '../store/settingsStore';
 import type {
+  LyricResult,
   PlaylistInfo,
   Track,
   TrackSource,
@@ -382,7 +383,7 @@ export async function getSongUrl(
 export async function getLyric(
   track: Pick<Track, 'source' | 'lyricId'> &
     Partial<Pick<Track, 'name' | 'artists'>>,
-): Promise<string> {
+): Promise<LyricResult> {
   if (track.source === 'qq') {
     return qq.getLyric(track);
   }
@@ -392,7 +393,7 @@ export async function getLyric(
   if (track.source === 'bilibili') {
     return bb.getLyric(track);
   }
-  return '';
+  return { lrc: '', translation: '' };
 }
 
 /* ------------------------------ 封面 ------------------------------ */

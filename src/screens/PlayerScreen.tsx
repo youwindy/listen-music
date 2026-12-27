@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -11,18 +11,41 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RootStackParamList } from '../navigation/types';
+import type { LyricResult } from '../types';
 import { getLyric } from '../api';
 import { usePlayerStore } from '../store/playerStore';
 import { useLibraryStore } from '../store/libraryStore';
+import {
+  LYRIC_FONT_SIZES,
+  useSettingsStore,
+} from '../store/settingsStore';
 import Cover from '../components/Cover';
 import PlayPauseIcon from '../components/PlayPauseIcon';
 import ProgressSlider from '../components/ProgressSlider';
 import LyricView from '../components/LyricView';
+import OptionSheet, { type SheetOption } from '../components/OptionSheet';
 import { EmptyView } from '../components/StateView';
-import { artistsText } from '../utils/format';
+import {
+  artistsText,
+  formatCountdown,
+  formatLyricOffset,
+  formatPlaybackRate,
+} from '../utils/format';
+import {
+  LYRIC_OFFSET_MAX,
+  LYRIC_OFFSET_STEP,
+  clampLyricOffset,
+  hasLyricTranslation,
+} from '../utils/lyric';
 import { colors, radius, spacing } from '../theme';
 
-const lyricCache = new Map<string, string>();
+const EMPTY_LYRIC: LyricResult = { lrc: '', translation: '' };
+const lyricCache = new Map<string, LyricResult>();
+/** 歌词偏移按曲目在当前运行周期内记忆（切回同一首保留，重启归零） */
+const lyricOffsets = new Map<string, number>();
+
+const SLEEP_TIMER_MINUTES = [15, 30, 45, 60];
+const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
 
 export default function PlayerScreen() {
   const navigation =
@@ -48,19 +71,41 @@ export default function PlayerScreen() {
   const cycleMode = usePlayerStore(s => s.cycleMode);
   const seekTo = usePlayerStore(s => s.seekTo);
   const retry = usePlayerStore(s => s.retry);
+  const sleepTimerMode = usePlayerStore(s => s.sleepTimerMode);
+  const sleepTimerEndsAt = usePlayerStore(s => s.sleepTimerEndsAt);
+  const sleepTimerMinutes = usePlayerStore(s => s.sleepTimerMinutes);
+  const playbackRate = usePlayerStore(s => s.playbackRate);
+  const setSleepTimer = usePlayerStore(s => s.setSleepTimer);
+  const setSleepTimerTrackEnd = usePlayerStore(s => s.setSleepTimerTrackEnd);
+  const clearSleepTimer = usePlayerStore(s => s.clearSleepTimer);
+  const setPlaybackRate = usePlayerStore(s => s.setPlaybackRate);
 
   const favorites = useLibraryStore(s => s.favorites);
   const toggleFavorite = useLibraryStore(s => s.toggleFavorite);
 
+  const lyricFontSize = useSettingsStore(s => s.lyricFontSize);
+  const lyricTranslation = useSettingsStore(s => s.lyricTranslation);
+  const setLyricFontSize = useSettingsStore(s => s.setLyricFontSize);
+  const setLyricTranslation = useSettingsStore(s => s.setLyricTranslation);
+
   const [showLyrics, setShowLyrics] = useState(false);
-  const [lrc, setLrc] = useState('');
+  const [lyric, setLyric] = useState<LyricResult>(EMPTY_LYRIC);
   const [lrcLoading, setLrcLoading] = useState(false);
+  const [sheet, setSheet] = useState<'timer' | 'rate' | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  // 偏移保存在模块级 Map 中，通过递增版本号触发重新渲染
+  const [, setOffsetRevision] = useState(0);
 
   const trackKey = track?.key;
   const lyricId = track?.lyricId;
   const source = track?.source;
   const trackName = track?.name;
   const artistKey = track?.artists.join('\u0001') ?? '';
+
+  const hasTranslation = useMemo(
+    () => hasLyricTranslation(lyric.translation),
+    [lyric.translation],
+  );
 
   useEffect(() => {
     if (!lyricId || !source) {
@@ -69,12 +114,12 @@ export default function PlayerScreen() {
     const cacheKey = `${source}:${lyricId}`;
     const cached = lyricCache.get(cacheKey);
     if (cached !== undefined) {
-      setLrc(cached);
+      setLyric(cached);
       setLrcLoading(false);
       return;
     }
     let cancelled = false;
-    setLrc('');
+    setLyric(EMPTY_LYRIC);
     setLrcLoading(true);
     getLyric({
       source,
@@ -82,15 +127,15 @@ export default function PlayerScreen() {
       name: trackName,
       artists: artistKey ? artistKey.split('\u0001') : undefined,
     })
-      .then(text => {
+      .then(result => {
         if (!cancelled) {
-          lyricCache.set(cacheKey, text);
-          setLrc(text);
+          lyricCache.set(cacheKey, result);
+          setLyric(result);
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setLrc('');
+          setLyric(EMPTY_LYRIC);
         }
       })
       .finally(() => {
@@ -102,6 +147,15 @@ export default function PlayerScreen() {
       cancelled = true;
     };
   }, [trackKey, lyricId, source, trackName, artistKey]);
+
+  useEffect(() => {
+    if (sleepTimerMode !== 'duration' || sleepTimerEndsAt == null) {
+      return;
+    }
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [sleepTimerMode, sleepTimerEndsAt]);
 
   if (!track) {
     return (
@@ -131,6 +185,81 @@ export default function PlayerScreen() {
         : { icon: '➡', label: '顺序播放' };
   const coverSize = Math.min(width - 96, 300, Math.max(170, height * 0.34));
   const bannerText = error ? `${error}（点击重试）` : notice;
+  const offsetSec = lyricOffsets.get(track.key) ?? 0;
+  const fontSizeIndex = LYRIC_FONT_SIZES.indexOf(lyricFontSize);
+  const sleepTimerActive = sleepTimerMode !== null;
+  const rateChanged = Math.abs(playbackRate - 1) > 0.001;
+
+  let sleepLabel = '定时';
+  if (sleepTimerMode === 'track-end') {
+    sleepLabel = '播完当前曲';
+  } else if (sleepTimerMode === 'duration' && sleepTimerEndsAt != null) {
+    sleepLabel = formatCountdown(sleepTimerEndsAt - now);
+  }
+
+  const changeFontSize = (delta: number) => {
+    const nextIndex = Math.max(
+      0,
+      Math.min(LYRIC_FONT_SIZES.length - 1, fontSizeIndex + delta),
+    );
+    if (nextIndex !== fontSizeIndex) {
+      setLyricFontSize(LYRIC_FONT_SIZES[nextIndex]);
+    }
+  };
+
+  const changeOffset = (delta: number) => {
+    const nextOffset = clampLyricOffset(
+      (lyricOffsets.get(track.key) ?? 0) + delta,
+    );
+    lyricOffsets.set(track.key, nextOffset);
+    setOffsetRevision(v => v + 1);
+  };
+
+  const resetOffset = () => {
+    lyricOffsets.delete(track.key);
+    setOffsetRevision(v => v + 1);
+  };
+
+  const timerOptions: SheetOption[] = [
+    {
+      key: 'off',
+      label: '关闭定时',
+      selected: sleepTimerMode === null,
+      onPress: () => {
+        clearSleepTimer();
+        setSheet(null);
+      },
+    },
+    ...SLEEP_TIMER_MINUTES.map(minutes => ({
+      key: `timer-${minutes}`,
+      label: `${minutes} 分钟`,
+      selected: sleepTimerMode === 'duration' && sleepTimerMinutes === minutes,
+      onPress: () => {
+        setSleepTimer(minutes);
+        setSheet(null);
+      },
+    })),
+    {
+      key: 'track-end',
+      label: '播完当前曲',
+      selected: sleepTimerMode === 'track-end',
+      onPress: () => {
+        setSleepTimerTrackEnd();
+        setSheet(null);
+      },
+    },
+  ];
+
+  const rateOptions: SheetOption[] = PLAYBACK_RATES.map(rate => ({
+    key: `rate-${rate}`,
+    label: formatPlaybackRate(rate),
+    hint: rate === 1 ? '默认' : undefined,
+    selected: Math.abs(playbackRate - rate) < 0.001,
+    onPress: () => {
+      setPlaybackRate(rate);
+      setSheet(null);
+    },
+  }));
 
   return (
     <View
@@ -170,7 +299,109 @@ export default function PlayerScreen() {
 
       <View style={styles.artArea}>
         {showLyrics ? (
-          <LyricView lrc={lrc} currentTime={progress} loading={lrcLoading} />
+          <View style={styles.lyricArea}>
+            <LyricView
+              lrc={lyric.lrc}
+              translation={lyric.translation}
+              currentTime={progress}
+              offsetSec={offsetSec}
+              fontSize={lyricFontSize}
+              showTranslation={lyricTranslation}
+              loading={lrcLoading}
+            />
+            <View style={styles.lyricTools}>
+              <View style={styles.lyricToolGroup}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="减小歌词字号"
+                  disabled={fontSizeIndex === 0}
+                  hitSlop={4}
+                  style={[
+                    styles.lyricChip,
+                    fontSizeIndex === 0 && styles.chipDisabled,
+                  ]}
+                  onPress={() => changeFontSize(-1)}>
+                  <Text style={styles.lyricChipText}>A-</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="增大歌词字号"
+                  disabled={fontSizeIndex === LYRIC_FONT_SIZES.length - 1}
+                  hitSlop={4}
+                  style={[
+                    styles.lyricChip,
+                    fontSizeIndex === LYRIC_FONT_SIZES.length - 1 &&
+                      styles.chipDisabled,
+                  ]}
+                  onPress={() => changeFontSize(1)}>
+                  <Text style={styles.lyricChipText}>A+</Text>
+                </Pressable>
+                {hasTranslation ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="显示或隐藏翻译歌词"
+                    hitSlop={4}
+                    style={[
+                      styles.lyricChip,
+                      lyricTranslation && styles.lyricChipActive,
+                    ]}
+                    onPress={() => setLyricTranslation(!lyricTranslation)}>
+                    <Text
+                      style={[
+                        styles.lyricChipText,
+                        lyricTranslation && styles.lyricChipTextActive,
+                      ]}>
+                      译
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              <View style={styles.lyricToolGroup}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="歌词提前0.5秒"
+                  disabled={offsetSec <= -LYRIC_OFFSET_MAX}
+                  hitSlop={4}
+                  style={[
+                    styles.lyricChip,
+                    offsetSec <= -LYRIC_OFFSET_MAX && styles.chipDisabled,
+                  ]}
+                  onPress={() => changeOffset(-LYRIC_OFFSET_STEP)}>
+                  <Text style={styles.lyricChipText}>−0.5s</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="重置歌词偏移"
+                  hitSlop={4}
+                  style={[
+                    styles.lyricChip,
+                    styles.lyricOffsetValue,
+                    offsetSec !== 0 && styles.lyricChipActive,
+                  ]}
+                  onPress={resetOffset}>
+                  <Text
+                    style={[
+                      styles.lyricChipText,
+                      offsetSec !== 0 && styles.lyricChipTextActive,
+                    ]}>
+                    {formatLyricOffset(offsetSec)}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="歌词延后0.5秒"
+                  disabled={offsetSec >= LYRIC_OFFSET_MAX}
+                  hitSlop={4}
+                  style={[
+                    styles.lyricChip,
+                    offsetSec >= LYRIC_OFFSET_MAX && styles.chipDisabled,
+                  ]}
+                  onPress={() => changeOffset(LYRIC_OFFSET_STEP)}>
+                  <Text style={styles.lyricChipText}>+0.5s</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
         ) : (
           <Pressable onPress={() => setShowLyrics(true)}>
             <Cover track={track} size={coverSize} radius={20} />
@@ -207,6 +438,32 @@ export default function PlayerScreen() {
         />
       </View>
 
+      <View style={styles.tools}>
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={6}
+          style={[styles.toolBtn, sleepTimerActive && styles.toolBtnActive]}
+          onPress={() => setSheet('timer')}>
+          <Text
+            style={[
+              styles.toolText,
+              sleepTimerActive && styles.toolTextActive,
+            ]}>
+            ⏱ {sleepLabel}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={6}
+          style={[styles.toolBtn, rateChanged && styles.toolBtnActive]}
+          onPress={() => setSheet('rate')}>
+          <Text
+            style={[styles.toolText, rateChanged && styles.toolTextActive]}>
+            倍速 {formatPlaybackRate(playbackRate)}
+          </Text>
+        </Pressable>
+      </View>
+
       <View style={styles.controls}>
         <Pressable style={styles.sideBtn} onPress={cycleMode}>
           <Text style={styles.sideIcon}>{modeInfo.icon}</Text>
@@ -236,6 +493,19 @@ export default function PlayerScreen() {
           </Text>
         </Pressable>
       </View>
+
+      <OptionSheet
+        visible={sheet === 'timer'}
+        title="睡眠定时"
+        options={timerOptions}
+        onClose={() => setSheet(null)}
+      />
+      <OptionSheet
+        visible={sheet === 'rate'}
+        title="播放倍速"
+        options={rateOptions}
+        onClose={() => setSheet(null)}
+      />
     </View>
   );
 }
@@ -303,6 +573,52 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginVertical: spacing.md,
   },
+  lyricArea: {
+    flex: 1,
+    width: '100%',
+  },
+  lyricTools: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.xs,
+  },
+  lyricToolGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: -3,
+  },
+  lyricChip: {
+    minWidth: 32,
+    height: 28,
+    paddingHorizontal: 7,
+    marginHorizontal: 3,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lyricChipActive: {
+    borderColor: colors.accent,
+    backgroundColor: colors.accentSoft,
+  },
+  lyricOffsetValue: {
+    minWidth: 48,
+  },
+  chipDisabled: {
+    opacity: 0.35,
+  },
+  lyricChipText: {
+    color: colors.textSecondary,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  lyricChipTextActive: {
+    color: colors.accent,
+  },
   meta: {
     alignItems: 'center',
     marginBottom: spacing.md,
@@ -336,6 +652,33 @@ const styles = StyleSheet.create({
   },
   sliderWrap: {
     marginBottom: spacing.sm,
+  },
+  tools: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.sm,
+  },
+  toolBtn: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 5,
+    marginHorizontal: spacing.xs,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  toolBtnActive: {
+    borderColor: colors.accent,
+    backgroundColor: colors.accentSoft,
+  },
+  toolText: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  toolTextActive: {
+    color: colors.accent,
   },
   controls: {
     flexDirection: 'row',

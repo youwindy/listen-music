@@ -1,4 +1,4 @@
-import type { PlaylistInfo, Track } from '../types';
+import type { LyricResult, PlaylistInfo, Track } from '../types';
 import { ApiError, fetchJson } from './http';
 
 /**
@@ -223,14 +223,20 @@ export async function getSongUrl(
 
 export async function getLyric(
   track: Pick<Track, 'lyricId'>,
-): Promise<string> {
-  const data = await fetchJson<{ lrc?: { lyric?: string } }>(
+): Promise<LyricResult> {
+  const data = await fetchJson<{
+    lrc?: { lyric?: string };
+    tlyric?: { lyric?: string };
+  }>(
     `${BASE}/api/song/lyric?id=${encodeURIComponent(
       track.lyricId,
     )}&lv=1&kv=1&tv=-1`,
     { headers: NT_HEADERS, timeoutMs: 12000, retries: 1 },
   );
-  return data?.lrc?.lyric || '';
+  return {
+    lrc: data?.lrc?.lyric || '',
+    translation: data?.tlyric?.lyric || '',
+  };
 }
 
 /* ------------------------------ 封面 ------------------------------ */

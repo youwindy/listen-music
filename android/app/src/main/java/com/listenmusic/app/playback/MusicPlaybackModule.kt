@@ -98,6 +98,20 @@ class MusicPlaybackModule(private val reactContext: ReactApplicationContext) :
         MusicPlaybackService.start(reactContext, intent)
     }
 
+    /** 设置播放倍速（0.5x ~ 2.0x）；服务未运行时也记住，下次 play(url) 时生效 */
+    @ReactMethod
+    fun setRate(rate: Double) {
+        val safe = if (rate.isFinite()) rate.coerceIn(0.5, 2.0) else 1.0
+        MusicPlaybackState.playbackRate = safe.toFloat()
+        if (!MusicPlaybackState.serviceRunning) {
+            return
+        }
+        val intent = Intent(reactContext.applicationContext, MusicPlaybackService::class.java)
+            .setAction(MusicPlaybackService.ACTION_SET_RATE)
+            .putExtra(MusicPlaybackService.EXTRA_PLAYBACK_RATE, safe.toFloat())
+        MusicPlaybackService.start(reactContext, intent)
+    }
+
     @ReactMethod
     fun replay() {
         sendSimple(MusicPlaybackService.ACTION_REPLAY)
