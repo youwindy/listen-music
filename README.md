@@ -5,7 +5,7 @@
 - GitHub 仓库：<https://github.com/youwindy/listen-music>
 - 下载最新版：<https://github.com/youwindy/listen-music/releases/latest>
 - 应用名：**听歌** ｜ 包名：`com.listenmusic.app` ｜ React Native 注册名：`ListenMusic`
-- 当前版本：**v1.6.0**（`versionCode 8`），[Release v1.6.0](https://github.com/youwindy/listen-music/releases/tag/v1.6.0)
+- 当前版本：**v1.6.1**（`versionCode 9`），[查看最新 Release](https://github.com/youwindy/listen-music/releases/latest)
 - 构建产物：`android/app/build/outputs/apk/release/app-release.apk`
 
 ## 功能
@@ -25,7 +25,7 @@
 - **通知栏 / 锁屏控制**：`MediaSessionCompat` + `MediaStyle` 通知，显示当前歌曲封面、歌名、歌手、进度条，支持上一首 / 播放暂停 / 下一首（与 App 内播放状态双向同步）；Android 13+ 系统媒体卡片与锁屏控制同样生效；获取播放地址失败时通知栏保留当前歌曲（暂停态 + 失败重试提示），点播放键会重新解析当前曲
 - **后台切歌**：播放引擎完全运行在原生服务中，JS 只负责队列与播放地址解析；后台 / 息屏时通知栏点下一首会立即停掉上一首、通知切到新歌，并在后台完成地址解析后直接由原生播放新歌
 - **应用内更新**：启动后按「更新源」静默检查 GitHub 最新 Release（默认镜像优先，内置 `gh-proxy.org` / `gh-proxy.com` / `ghproxy.net` 并支持设置页填写自定义镜像前缀；镜像 / 官方互为备份，检查与下载均支持）；检查更新并发探测镜像与官方（镜像优先带短宽限回退、API 失败或超时自动并发 `releases.atom`）；发现新版本弹窗展示更新日志（稍后 / 跳过此版本 / 立即更新）；「稍后」只在本次运行内抑制同一版本的自动弹窗（下次冷启动或更高版本仍会提醒），「跳过此版本」持久生效；每次检查成功后自动清理更新目录里的旧安装包与过期残片（仅保留当前可更新版本的 `.part` 以便续传）；从后台回到前台且后台停留 ≥60 秒、距上次自动检查 ≥10 分钟、处于空闲且未在检查时静默复查更新（不打扰下载 / 安装权限 / 错误弹窗）；应用内下载 APK（显示当前下载源与进度、可取消、失败自动切换源并断点续传）→ 校验包名 / 版本号 / 版本名 / 签名 → 调起系统安装器；Android 8+ 首次需允许「安装未知应用」，授权返回后自动继续安装；设置页「关于」可查看版本号并手动「检查更新」
-- **图标**：深色圆角方形「听歌」图标（粉色音符 + 声波），含自适应图标（Android 8+）与各密度 PNG；通知栏 / 状态栏小图标使用与桌面图标一致的白色双八分音符剪影（透明背景，跟随系统状态栏着色）
+- **图标**：深色圆角方形「听歌」图标（粉色音符 + 声波），含自适应图标（Android 8+）与各密度 PNG；通知栏 / 状态栏小图标使用与桌面图标一致的白色双八分音符多密度 PNG（`stat_notify_music`，透明背景，随系统状态栏着色；改用 PNG 位图与新的资源名 / 资源 ID，避免部分 ROM 的 SystemUI 解析 VectorDrawable 失败或缓存旧图标而回退显示系统默认机器人图标）
 - **我的**：歌单（已保存歌单的查看 / 添加 / 删除）、收藏（歌单式页面，可搜索 / 排序 / 批量整理 / 播放全部）、最近播放；共三个分段，搜索历史不再放在「我的」中
 - **设置**：接口通道（自动（QQ 优先 + B 站兜底）/ 仅 QQ 音乐 / 仅网易云公开接口 / 仅 B 站）、连通性测试、应用更新（更新源：镜像优先 / 自动 / 仅官方；自定义镜像前缀）、关于（版本号 / 检查更新 / GitHub 仓库链接）
 
@@ -48,7 +48,7 @@
 | 安装 | 通过 `androidx.core.content.FileProvider`（authority `${applicationId}.fileprovider`，仅暴露 `filesDir/updates`）生成临时 URI 调起系统安装器（`ACTION_VIEW` + `application/vnd.android.package-archive`） |
 | 安装权限 | Android 8+ 未允许「安装未知应用」时 `installApk` 返回 `needsPermission`，跳转 `ACTION_MANAGE_UNKNOWN_APP_SOURCES`；`AppState` 回到 `active` 后检查 `canRequestPackageInstalls()`，已授权则自动继续安装，否则在权限弹窗中提示 |
 | 签名 | Release 包沿用仓库内的 `android/app/debug.keystore`（默认调试签名），保证后续版本能覆盖升级；若改用其他签名，安装器会提示签名不一致，需要先卸载旧版（会清空本地收藏 / 歌单 / 播放会话），应用内校验也会拒绝签名不一致的安装包 |
-| 发布约定 | Release tag 形如 `v1.6.0`，资产名 `listen-music-v1.6.0.apk`（即 `listen-music-<tag>.apk`）；App 优先识别 Release 附件中第一个 HTTPS `.apk` 文件并以其 `browser_download_url` 下载；Atom 兜底时按上述资产名约定拼接下载地址 |
+| 发布约定 | Release tag 形如 `v1.6.1`，资产名 `listen-music-v1.6.1.apk`（即 `listen-music-<tag>.apk`）；App 优先识别 Release 附件中第一个 HTTPS `.apk` 文件并以其 `browser_download_url` 下载；Atom 兜底时按上述资产名约定拼接下载地址 |
 
 > 公共镜像的可用性 / 速度会随运营情况变化，失效时可在设置页切换为「自动 / 仅官方」或填写自定义镜像前缀；镜像中转方能观察更新请求与下载流量，因此应用会对下载的安装包强制校验签名与版本号，任何非官方签名的包都会被拒绝安装。
 
@@ -236,8 +236,8 @@ $env:JAVA_HOME = "<JDK 17 路径>"   # 例如 D:\env\JDK
 - `minifyEnabled` + `shrinkResources`：R8 代码压缩、混淆与资源裁剪（`android/app/proguard-rules.pro` 保留了原生模块与第三方库规则）。
 - `packaging.jniLibs.useLegacyPackaging = true`：`.so` 在 APK 内压缩存储（安装时解压）。
 - 已移除未使用的 `react-native-video` 与模板示例依赖，进一步精简依赖与安装包。
-- 对比：优化前通用包约 72.3 MB → 当前 v1.6.0 正式包 10,460,870 字节（约 10.0 MiB，减少约 86%）。
-- v1.6.0 正式包 SHA-256：`D1D3081793FA5C0AFFF6E28C4EDC49BA857420CB4626EF1036F1F6641781FB81`（仅 `arm64-v8a`，使用 `android/app/debug.keystore` 签名）。
+- 对比：优化前通用包约 72.3 MB → 当前 v1.6.1 正式包 10,463,994 字节（约 10.0 MiB，减少约 86%）。
+- v1.6.1 正式包 SHA-256：`E5CBA1CB75EEADF3BDA7648A5F5D21EFFE069FF31B83B3E4F6701FC78291D737`（仅 `arm64-v8a`，使用 `android/app/debug.keystore` 签名）。
 
 ## 合规说明
 

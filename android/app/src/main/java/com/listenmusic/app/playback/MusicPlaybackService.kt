@@ -481,7 +481,7 @@ class MusicPlaybackService : Service() {
         val subtitle = if (st.statusText.isNotBlank()) st.statusText else st.artist.ifBlank { "听歌" }
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_music)
+            .setSmallIcon(R.drawable.stat_notify_music)
             .setContentTitle(st.title)
             .setContentText(subtitle)
             .setContentIntent(contentPendingIntent())
