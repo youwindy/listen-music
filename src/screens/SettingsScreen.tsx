@@ -228,11 +228,7 @@ export default function SettingsScreen() {
         <View
           style={[
             styles.resultBox,
-            {
-              borderColor: result.ok
-                ? 'rgba(61, 220, 151, 0.45)'
-                : 'rgba(255, 107, 107, 0.45)',
-            },
+            result.ok ? styles.resultOk : styles.resultErr,
           ]}>
           <Text
             style={[
@@ -516,6 +512,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     backgroundColor: colors.surface,
+  },
+  resultOk: {
+    borderColor: 'rgba(61, 220, 151, 0.45)',
+  },
+  resultErr: {
+    borderColor: 'rgba(255, 107, 107, 0.45)',
   },
   result: {
     fontSize: 13,

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,6 +24,12 @@ const TAB_GLYPHS: Record<keyof TabParamList, string> = {
   Library: '♥',
 };
 
+function renderTabIcon(name: keyof TabParamList, color: string) {
+  return (
+    <Text style={[styles.tabIcon, { color }]}>{TAB_GLYPHS[name]}</Text>
+  );
+}
+
 function Tabs() {
   const insets = useSafeAreaInsets();
   return (
@@ -40,9 +46,7 @@ function Tabs() {
           paddingBottom: Math.max(insets.bottom, 6),
         },
         tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
-        tabBarIcon: ({ color }) => (
-          <Text style={{ color, fontSize: 17 }}>{TAB_GLYPHS[route.name]}</Text>
-        ),
+        tabBarIcon: ({ color }) => renderTabIcon(route.name, color),
       })}>
       <Tab.Screen
         name="Discover"
@@ -108,3 +112,9 @@ export default function RootNavigator() {
     </Stack.Navigator>
   );
 }
+
+const styles = StyleSheet.create({
+  tabIcon: {
+    fontSize: 17,
+  },
+});

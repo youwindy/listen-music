@@ -461,7 +461,7 @@ describe('checkForUpdate 请求 GitHub / 镜像', () => {
     const [url, init] = fn.mock.calls[0];
     expect(url).toBe(API_T);
     const headers = init?.headers as Record<string, string>;
-    expect(headers['Accept']).toBe('application/vnd.github+json');
+    expect(headers.Accept).toBe('application/vnd.github+json');
     expect(headers['User-Agent']).toBe('listen-music-android');
     expect(headers['X-GitHub-Api-Version']).toBe('2022-11-28');
   });

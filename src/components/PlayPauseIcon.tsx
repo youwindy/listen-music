@@ -17,43 +17,34 @@ export default function PlayPauseIcon({
     const barW = Math.max(3, Math.round(size * 0.24));
     const barH = Math.round(size * 0.9);
     return (
-      <View
-        style={[
-          styles.row,
-          { width: size, height: barH },
-        ]}>
+      <View style={[styles.row, { width: size, height: barH }]}>
         <View
-          style={{
-            width: barW,
-            height: barH,
-            borderRadius: 2,
-            backgroundColor: color,
-          }}
+          style={[
+            styles.bar,
+            { width: barW, height: barH, backgroundColor: color },
+          ]}
         />
         <View
-          style={{
-            width: barW,
-            height: barH,
-            borderRadius: 2,
-            backgroundColor: color,
-          }}
+          style={[
+            styles.bar,
+            { width: barW, height: barH, backgroundColor: color },
+          ]}
         />
       </View>
     );
   }
   return (
     <View
-      style={{
-        width: 0,
-        height: 0,
-        marginLeft: size * 0.18,
-        borderTopWidth: size * 0.5,
-        borderBottomWidth: size * 0.5,
-        borderLeftWidth: size * 0.82,
-        borderTopColor: 'transparent',
-        borderBottomColor: 'transparent',
-        borderLeftColor: color,
-      }}
+      style={[
+        styles.triangle,
+        {
+          marginLeft: size * 0.18,
+          borderTopWidth: size * 0.5,
+          borderBottomWidth: size * 0.5,
+          borderLeftWidth: size * 0.82,
+          borderLeftColor: color,
+        },
+      ]}
     />
   );
 }
@@ -63,5 +54,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  bar: {
+    borderRadius: 2,
+  },
+  triangle: {
+    width: 0,
+    height: 0,
+    borderTopColor: 'transparent',
+    borderBottomColor: 'transparent',
   },
 });

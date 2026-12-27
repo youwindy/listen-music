@@ -1,3 +1,5 @@
+// MD5 算法本身依赖 32 位位运算，仅对本文件关闭 no-bitwise 规则。
+/* eslint-disable no-bitwise */
 /**
  * 纯 JS MD5（UTF-8 输入，32 位小写十六进制输出）。
  * 用于 B 站 WBI 接口签名（w_rid = md5(query + mixinKey)）。

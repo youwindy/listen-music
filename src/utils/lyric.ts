@@ -43,7 +43,7 @@ export function findActiveLyricIndex(lines: LyricLine[], time: number): number {
   let hi = lines.length - 1;
   let ans = -1;
   while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
+    const mid = Math.floor((lo + hi) / 2);
     if (lines[mid].time <= time + 0.15) {
       ans = mid;
       lo = mid + 1;

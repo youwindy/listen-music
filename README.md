@@ -5,7 +5,7 @@
 - GitHub 仓库：<https://github.com/youwindy/listen-music>
 - 下载最新版：<https://github.com/youwindy/listen-music/releases/latest>
 - 应用名：**听歌** ｜ 包名：`com.listenmusic.app` ｜ React Native 注册名：`ListenMusic`
-- 当前版本：**v1.3.0**（`versionCode 5`）
+- 当前版本：**v1.3.0**（`versionCode 5`），[Release v1.3.0](https://github.com/youwindy/listen-music/releases/tag/v1.3.0)
 - 构建产物：`android/app/build/outputs/apk/release/app-release.apk`
 
 ## 功能
@@ -158,7 +158,7 @@ android/app/src/main/
   - `playerStore.test.ts`：队列 / 点歌 / 上下首 / 随机与单曲循环 / 移除 / 清空 / seek / 冷启动恢复与会话过滤 / 150ms 结构防抖 / 3 秒进度节流 / 清空队列立即写入 `null`。
   - `playerHost.test.tsx`：mock 原生播放桥与 `getSongUrl`，验证解析→播放→进度 / ready / 暂停同步、通知栏控制、单曲循环、自动跳过 8 首、原生报错先强制刷新重试一次；以及解析途中通知栏停止 / 切歌 / 清空队列 / 报错重试途中停止或切歌时，旧地址返回后不会重新拉起播放。
   - `updateStore.test.ts`：自动 / 手动检查、稍后与跳过语义、更高版本与冷启动行为、回前台 60 秒停留 / 10 分钟冷却 / 空闲门槛、清理目录参数（保留目标 `.part` 或全清）、安装权限返回与安装器异常、下载进度事件。
-- **静态检查**：`npm run typecheck`（`tsc --noEmit`）与 `npm run lint`（ESLint；当前 0 error，75 条历史 warning 不阻塞 CI）。
+- **静态检查**：`npm run typecheck`（`tsc --noEmit`）与 `npm run lint`（ESLint；当前 0 error / 0 warning）。
 - **GitHub Actions**（`.github/workflows/ci.yml`）：`push main`、`pull_request`、`workflow_dispatch` 触发，两个并行 job：
   - **JS**：Node 24 → `npm ci` → `npm run typecheck` → `npm run lint` → `npm test -- --ci`。
   - **Android**：Node 24 + JDK 17（Temurin）+ Android SDK（`platforms;android-37.0`、`build-tools;37.0.0`、`ndk;28.2.13676358`、`cmake;3.22.1`）→ `npm ci` → `chmod +x android/gradlew` 后执行 `./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a` → 通过 `actions/upload-artifact` 上传构建产物 `app-release.apk`（保留 7 天，仅作验证）。
@@ -173,7 +173,7 @@ npm install
 npm start            # Metro
 npm run android      # 调试运行（需连接设备 / 模拟器）
 npm run typecheck    # tsc --noEmit
-npm run lint         # eslint .（0 error；历史 warning 暂不阻塞）
+npm run lint         # eslint .（0 error / 0 warning）
 npm test             # Jest 单元测试（7 个套件 / 194 项）
 npm test -- --ci     # 与 CI 相同的非交互模式
 ```
