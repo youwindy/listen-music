@@ -31,6 +31,8 @@ export type { MetingInvalidItem } from './meting';
  *   · 歌单 / 榜单：优先 Meting API（netease=网易云，tencent=QQ），失败冷却后回退平台直连接口。
  *   · 播放地址：先试 Meting type=url（按歌曲平台与 id；失败平台短冷却）；再按原平台流程解析
  *     （QQ：vkey → cyapi 详情 / 网易云同名 → …）；最终拿不到可用地址时用 B 站同名音频兜底。
+ *     Meting 返回的网易云试听片段（jd-musicrep-ts）仅记录为最后保底，继续寻找完整音源，
+ *     全部失败时才回退返回试听地址。
  * - meting：与 auto 相同的 Meting 优先与 B 站保底策略（搜索同样走 QQ → 网易云 → B 站兜底，
  *   Meting 实例不提供搜索能力）；显式通道 qq / netease / bilibili 保持原有行为不变。
  * - qq：仅使用 QQ 音乐接口（搜索 / 歌单 / 播放 / 歌词 / 热歌榜）。
@@ -356,6 +358,39 @@ async function tryBilibiliFallback(
 
 /* ---------------------- Meting 优先：type=url ---------------------- */
 
+/**
+ * 是否为仅可试听（如 30 秒片段）的地址：
+ * 网易云 VIP / 无版权曲目经 Meting 透传的试听音频路径包含 `/jd-musicrep-ts/`，
+ * 这类地址只作为所有完整音源都失败后的最后保底，不能直接当作正常播放地址返回。
+ */
+export function isPreviewAudioUrl(url: string | null | undefined): boolean {
+  const text = String(url || '').trim();
+  if (!text) {
+    return false;
+  }
+  return /(?:^|\/)jd-musicrep-ts(?:\/|$)/i.test(text);
+}
+
+/**
+ * 记录试听地址并返回可用的完整音频地址：
+ * 完整地址直接返回；试听地址保存在 holder 中并返回 null，由调用方继续尝试其他通道。
+ */
+function acceptAudioUrl(
+  url: string | null | undefined,
+  preview: { url: string | null },
+): string | null {
+  if (!url) {
+    return null;
+  }
+  if (isPreviewAudioUrl(url)) {
+    if (!preview.url) {
+      preview.url = url;
+    }
+    return null;
+  }
+  return url;
+}
+
 /** 尝试用 Meting 解析播放地址；失败 / 冷却中直接返回 null（由调用方继续回退）。 */
 async function tryMetingUrl(
   track: TrackUrlInput,
@@ -386,14 +421,21 @@ async function resolveQqSongUrl(
   force: boolean,
   timeoutMs: number,
 ): Promise<string | null> {
-  const metingUrl = await tryMetingUrl(track, 'tencent', force, timeoutMs);
+  const preview: { url: string | null } = { url: null };
+  const metingUrl = acceptAudioUrl(
+    await tryMetingUrl(track, 'tencent', force, timeoutMs),
+    preview,
+  );
   if (metingUrl) {
     return metingUrl;
   }
   let lastErr: unknown;
   // 1. 优先 QQ 官方匿名 vkey（免费曲目，速度快）
   try {
-    const freeUrl = await qq.getFreeSongUrl(track, force);
+    const freeUrl = acceptAudioUrl(
+      await qq.getFreeSongUrl(track, force),
+      preview,
+    );
     if (freeUrl) {
       return freeUrl;
     }
@@ -403,7 +445,10 @@ async function resolveQqSongUrl(
   if (track.qqQuery && track.qqIndex) {
     // 2a. QQ 搜索结果：cyapi 详情 → 网易云同名 → B 站同名音频兜底
     try {
-      const url = await qq.getSongUrl(track, br, force);
+      const url = acceptAudioUrl(
+        await qq.getSongUrl(track, br, force),
+        preview,
+      );
       if (url) {
         return url;
       }
@@ -411,39 +456,57 @@ async function resolveQqSongUrl(
       lastErr = e;
     }
     try {
-      const url = await neteaseFallbackUrl(track, br, force);
+      const url = acceptAudioUrl(
+        await neteaseFallbackUrl(track, br, force),
+        preview,
+      );
       if (url) {
         return url;
       }
     } catch (e) {
       lastErr = e;
     }
-    const fb = await tryBilibiliFallback(track, force);
+    const fb = acceptAudioUrl(
+      await tryBilibiliFallback(track, force),
+      preview,
+    );
     if (fb) {
       return fb;
     }
   } else {
     // 2b. 歌单 / 榜单曲目：网易云同名 → B 站同名 → cyapi 详情（较慢）
     try {
-      const url = await neteaseFallbackUrl(track, br, force);
+      const url = acceptAudioUrl(
+        await neteaseFallbackUrl(track, br, force),
+        preview,
+      );
       if (url) {
         return url;
       }
     } catch (e) {
       lastErr = e;
     }
-    const fb = await tryBilibiliFallback(track, force);
+    const fb = acceptAudioUrl(
+      await tryBilibiliFallback(track, force),
+      preview,
+    );
     if (fb) {
       return fb;
     }
     try {
-      const url = await qq.getSongUrl(track, br, force);
+      const url = acceptAudioUrl(
+        await qq.getSongUrl(track, br, force),
+        preview,
+      );
       if (url) {
         return url;
       }
     } catch (e) {
       lastErr = e;
     }
+  }
+  if (preview.url) {
+    return preview.url;
   }
   if (lastErr) {
     throw lastErr;
@@ -458,23 +521,33 @@ async function resolveNeteaseSongUrl(
   force: boolean,
   timeoutMs: number,
 ): Promise<string | null> {
-  const metingUrl = await tryMetingUrl(track, 'netease', force, timeoutMs);
+  const preview: { url: string | null } = { url: null };
+  const metingUrl = acceptAudioUrl(
+    await tryMetingUrl(track, 'netease', force, timeoutMs),
+    preview,
+  );
   if (metingUrl) {
     return metingUrl;
   }
   let err: unknown;
   let url: string | null = null;
   try {
-    url = await nt.getSongUrl(track, br, force);
+    url = acceptAudioUrl(await nt.getSongUrl(track, br, force), preview);
   } catch (e) {
     err = e;
   }
   if (url) {
     return url;
   }
-  const fb = await tryBilibiliFallback(track, force);
+  const fb = acceptAudioUrl(
+    await tryBilibiliFallback(track, force),
+    preview,
+  );
   if (fb) {
     return fb;
+  }
+  if (preview.url) {
+    return preview.url;
   }
   if (err) {
     throw err;
@@ -489,9 +562,13 @@ async function resolveMetingSongUrl(
   force: boolean,
   timeoutMs: number,
 ): Promise<string | null> {
+  const preview: { url: string | null } = { url: null };
   const server: MetingServer =
     track.metingServer === 'tencent' ? 'tencent' : 'netease';
-  const metingUrl = await tryMetingUrl(track, server, force, timeoutMs);
+  const metingUrl = acceptAudioUrl(
+    await tryMetingUrl(track, server, force, timeoutMs),
+    preview,
+  );
   if (metingUrl) {
     return metingUrl;
   }
@@ -501,15 +578,22 @@ async function resolveMetingSongUrl(
       server === 'tencent'
         ? await qq.getSongUrl({ ...track, source: 'qq' }, br, force)
         : await nt.getSongUrl({ urlId: track.urlId }, br, force);
-    if (direct) {
-      return direct;
+    const usable = acceptAudioUrl(direct, preview);
+    if (usable) {
+      return usable;
     }
   } catch (e) {
     lastErr = e;
   }
-  const fb = await tryBilibiliFallback(track, force);
+  const fb = acceptAudioUrl(
+    await tryBilibiliFallback(track, force),
+    preview,
+  );
   if (fb) {
     return fb;
+  }
+  if (preview.url) {
+    return preview.url;
   }
   if (lastErr) {
     throw lastErr;
@@ -534,7 +618,8 @@ async function resolveSongUrl(
     if (preferMeting) {
       return resolveMetingSongUrl(track, br, force, timeoutMs);
     }
-    // 其它显式通道下播放 Meting 来源歌曲（如已保存歌单）：按平台直连 → B 站兜底
+    // 其它显式通道下播放 Meting 来源歌曲（如已保存歌单）：按平台直连 → B 站兜底；试听地址仅作最后保底
+    const preview: { url: string | null } = { url: null };
     const server: MetingServer =
       track.metingServer === 'tencent' ? 'tencent' : 'netease';
     try {
@@ -542,13 +627,21 @@ async function resolveSongUrl(
         server === 'tencent'
           ? await qq.getSongUrl({ ...track, source: 'qq' }, br, force)
           : await nt.getSongUrl({ urlId: track.urlId }, br, force);
-      if (direct) {
-        return direct;
+      const usable = acceptAudioUrl(direct, preview);
+      if (usable) {
+        return usable;
       }
     } catch {
       // 继续 B 站兜底
     }
-    return tryBilibiliFallback(track, force);
+    const fb = acceptAudioUrl(
+      await tryBilibiliFallback(track, force),
+      preview,
+    );
+    if (fb) {
+      return fb;
+    }
+    return preview.url;
   }
   if (track.source === 'qq') {
     if (preferMeting) {

@@ -261,6 +261,104 @@ describe('播放地址：Meting 优先 → 原平台直连 → B 站兜底', () 
     );
   });
 
+  test('试听地址识别：网易云 jd-musicrep-ts 试听片段与普通地址区分', () => {
+    const { api } = loadAll();
+    expect(
+      api.isPreviewAudioUrl(
+        'https://m802.music.126.net/2026/abc/jd-musicrep-ts/2826/e83c/clip.mp3?vuutv=1',
+      ),
+    ).toBe(true);
+    expect(
+      api.isPreviewAudioUrl(
+        'https://m801.music.126.net/2026/abc/jdymusic/obj/wo3DlMOGwrbDjj7DisKw/song.mp3',
+      ),
+    ).toBe(false);
+    expect(api.isPreviewAudioUrl('https://qq.test/free.mp3')).toBe(false);
+    expect(api.isPreviewAudioUrl('')).toBe(false);
+    expect(api.isPreviewAudioUrl(null)).toBe(false);
+  });
+
+  test('auto：Meting 返回试听地址时先尝试其他通道，B 站完整音频优先', async () => {
+    const { api, nt, bb, meting } = loadAll();
+    const trial =
+      'https://m802.music.126.net/2026/abc/jd-musicrep-ts/2826/e83c/clip.mp3?vuutv=1';
+    const t = track('netease', '287398');
+    meting.getSongUrl.mockResolvedValue(trial);
+    nt.getSongUrl.mockResolvedValue(null);
+    bb.searchSongs.mockResolvedValue([track('bilibili', 'BVfull')]);
+    bb.getSongUrl.mockResolvedValue('https://bili.test/full.m4s');
+
+    await expect(api.getSongUrl(t)).resolves.toBe('https://bili.test/full.m4s');
+    expect(nt.getSongUrl).toHaveBeenCalledWith(t, 320, false);
+    expect(bb.getSongUrl).toHaveBeenCalledWith({ urlId: 'BVfull' }, 320, false);
+  });
+
+  test('auto：Meting 只返回试听且其他通道都无结果时，最后仍返回试听地址', async () => {
+    const { api, nt, bb, meting } = loadAll();
+    const trial =
+      'https://m802.music.126.net/2026/abc/jd-musicrep-ts/2826/e83c/clip.mp3?vuutv=1';
+    const t = track('netease', '287398');
+    meting.getSongUrl.mockResolvedValue(trial);
+    nt.getSongUrl.mockResolvedValue(null);
+    bb.searchSongs.mockResolvedValue([]);
+
+    await expect(api.getSongUrl(t)).resolves.toBe(trial);
+    expect(bb.searchSongs).toHaveBeenCalledTimes(1);
+  });
+
+  test('auto：QQ 来源的试听地址（Meting / 网易云同名）跳过并优先 B 站完整音频，无完整音源才返回试听', async () => {
+    const { api, qq, nt, bb, meting } = loadAll();
+    const metingTrial =
+      'https://m802.music.126.net/2026/a/jd-musicrep-ts/111/clip.mp3';
+    const ntTrial =
+      'https://m702.music.126.net/2026/b/jd-musicrep-ts/222/clip.mp3';
+    const t = track('qq', '004EALe94Pdesa');
+    meting.getSongUrl.mockResolvedValue(metingTrial);
+    qq.getFreeSongUrl.mockResolvedValue(null);
+    nt.searchSongs.mockResolvedValue([track('netease', '999')]);
+    nt.getSongUrl.mockResolvedValue(ntTrial);
+    bb.searchSongs.mockResolvedValue([track('bilibili', 'BVq')]);
+    bb.getSongUrl.mockResolvedValue('https://bili.test/q.m4s');
+
+    await expect(api.getSongUrl(t)).resolves.toBe('https://bili.test/q.m4s');
+    expect(nt.getSongUrl).toHaveBeenCalledTimes(1);
+
+    // 重新加载模块以清空 B 站 / 网易云同名缓存，验证所有完整音源都失败时返回最早的试听地址
+    const again = loadAll();
+    again.meting.getSongUrl.mockResolvedValue(metingTrial);
+    again.qq.getFreeSongUrl.mockResolvedValue(null);
+    again.nt.searchSongs.mockResolvedValue([track('netease', '999')]);
+    again.nt.getSongUrl.mockResolvedValue(ntTrial);
+    again.bb.searchSongs.mockResolvedValue([]);
+    await expect(again.api.getSongUrl(t)).resolves.toBe(metingTrial);
+    expect(again.bb.getSongUrl).not.toHaveBeenCalled();
+  });
+
+  test('meting 歌单曲目：Meting 试听 → 原平台直连无完整地址 → B 站兜底；再失败返回试听', async () => {
+    mockProvider = 'meting';
+    const { api, meting, nt, bb } = loadAll();
+    const trial =
+      'https://m802.music.126.net/2026/c/jd-musicrep-ts/333/clip.mp3';
+    const t = track('meting', 'netease:287398', {
+      urlId: '287398',
+      metingServer: 'netease',
+    });
+    meting.getSongUrl.mockResolvedValue(trial);
+    nt.getSongUrl.mockResolvedValue(null);
+    bb.searchSongs.mockResolvedValue([track('bilibili', 'BVm')]);
+    bb.getSongUrl.mockResolvedValue('https://bili.test/m.m4s');
+
+    await expect(api.getSongUrl(t)).resolves.toBe('https://bili.test/m.m4s');
+    expect(nt.getSongUrl).toHaveBeenCalledWith({ urlId: '287398' }, 320, false);
+
+    const again = loadAll();
+    again.meting.getSongUrl.mockResolvedValue(trial);
+    again.nt.getSongUrl.mockResolvedValue(null);
+    again.bb.searchSongs.mockResolvedValue([]);
+    await expect(again.api.getSongUrl(t)).resolves.toBe(trial);
+    expect(again.bb.getSongUrl).not.toHaveBeenCalled();
+  });
+
   test('显式 qq / netease 通道保持原行为：不调用 Meting 与 B 站兜底', async () => {
     mockProvider = 'netease';
     const n = loadAll();

@@ -5,7 +5,7 @@
 - GitHub 仓库：<https://github.com/youwindy/listen-music>
 - 下载最新版：<https://github.com/youwindy/listen-music/releases/latest>
 - 应用名：**听歌** ｜ 包名：`com.listenmusic.app` ｜ React Native 注册名：`ListenMusic`
-- 当前版本：**v1.7.2**（`versionCode 12`），[Release v1.7.2](https://github.com/youwindy/listen-music/releases/tag/v1.7.2)
+- 当前版本：**v1.7.3**（`versionCode 13`），[Release 页面](https://github.com/youwindy/listen-music/releases)
 - 构建产物：`android/app/build/outputs/apk/release/app-release.apk`
 
 ## 功能
@@ -16,7 +16,7 @@
 - **歌单保存与管理**：歌单页可「☆ 保存歌单 / ★ 已保存」切换；「我的 - 歌单」中查看已保存的歌单（本地快照，离线可打开列表直接播放）、点击「＋ 添加歌单」去导入新歌单、点击「删除」或长按确认后移除；支持 `meting / bilibili / qq / netease` 来源并保留曲目 `metingServer`
 - **歌单内搜索**：歌单页顶部固定搜索框（搜索歌曲 / 歌手 / 专辑，忽略大小写与首尾空格，即时过滤），滚动长歌单时始终可用；搜索时顶部显示「找到 N 首 / 共 M 首」，无结果时提供「清空搜索」，有结果时「播放搜索结果」与点歌都以过滤后的列表建队；清空搜索恢复完整歌单
 - **检测可播放（歌单页手动触发）**：歌单页提供「检测可播放」按钮（并发 6、显示进度、可取消），按 Meting → 原平台 → B 站兜底逐首检测；确认无源（返回 null）的曲目跳过并写入「解析失败记录」，网络异常等无法判断的曲目保留并提示，不会误删；检测完成后更新列表快照，已保存歌单自动同步过滤后的快照，取消或离开页面不作废数据也不写记录
-- **Meting API 支持**：设置中新增「Meting API（B 站保底）」通道与可编辑的 Meting 服务地址（默认 `https://met.liiiu.cn/meting/api`，内置备用 `https://api.injahow.cn/meting/`）；`auto` 与 `meting` 通道下歌单 / 榜单 / 播放地址 / 歌词 / 封面优先 Meting，失败回退原平台直连，播放最终用 B 站同名音频兜底；歌曲 `TrackSource` 新增 `meting`（记录 `metingServer: netease | tencent`）；歌词严格按曲目 `metingServer` 请求 Meting `type=lrc`，空结果 / 失败回退对应平台直连，QQ / 网易云直连失败或空结果时也回退 Meting
+- **Meting API 支持**：设置中新增「Meting API（B 站保底）」通道与可编辑的 Meting 服务地址（默认 `https://met.liiiu.cn/meting/api`，内置备用 `https://api.injahow.cn/meting/`）；`auto` 与 `meting` 通道下歌单 / 榜单 / 播放地址 / 歌词 / 封面优先 Meting，失败回退原平台直连，播放最终用 B 站同名音频兜底；Meting 返回的网易云试听片段（`jd-musicrep-ts`，仅 30s 左右）不会被直接采用，会继续尝试原平台直连与 B 站同名完整音频，全部失败时才回退返回试听地址；歌曲 `TrackSource` 新增 `meting`（记录 `metingServer: netease | tencent`）；歌词严格按曲目 `metingServer` 请求 Meting `type=lrc`，空结果 / 失败回退对应平台直连，QQ / 网易云直连失败或空结果时也回退 Meting
 - **B 站音乐来源与保底**：设置可选「仅 B 站」，搜索 B 站视频并播放其音轨（纯音频优先，失败回退 MP4）；歌词自动从视频标题提取歌名并匹配网易云同名歌词（同名结果优先歌手匹配，最多尝试前 3 条，减少命中无歌词翻唱 / 伴奏）；`auto` / `meting` 通道下 QQ / 网易云都失败或搜索无结果时用 B 站搜索兜底，播放地址最终无可用时用 B 站同名音频兜底
 - **解析失败跳过与记录**：歌单手动「检测可播放」确认无源（含 Meting 无效条目）时跳过并记录、播放阶段地址解析失败 / 自动跳过 / 原生播放失败重试无果时自动跳过并记录；失败记录（曲名 / 歌手 / 来源 / 阶段 / 原因 / 时间）持久化在 `listenmusic.failures.v1`，同曲同阶段去重、最多 200 条，设置页「解析失败记录」可查看、单条移除与清空
 - **播放**：播放页（封面 / 进度拖动 / 上一首 / 下一首 / 播放暂停 / 列表循环 / 单曲循环 / 随机 / 顺序）、滚动歌词（点击「词」切换）、睡眠定时（15 / 30 / 45 / 60 分钟倒计时或「播完当前曲」；到点自动暂停并提示，已手动暂停时仅清除定时）、播放倍速（0.75x / 1.0x / 1.25x / 1.5x / 2.0x，原生变速保持音调，切歌 / 重试 / 服务重建后沿用）、收藏；进度条与主控制行之间的工具行实时显示定时剩余时间与当前倍速，非默认状态高亮
@@ -53,7 +53,7 @@
 | 安装 | 通过 `androidx.core.content.FileProvider`（authority `${applicationId}.fileprovider`，仅暴露 `filesDir/updates`）生成临时 URI 调起系统安装器（`ACTION_VIEW` + `application/vnd.android.package-archive`） |
 | 安装权限 | Android 8+ 未允许「安装未知应用」时 `installApk` 返回 `needsPermission`，跳转 `ACTION_MANAGE_UNKNOWN_APP_SOURCES`；`AppState` 回到 `active` 后检查 `canRequestPackageInstalls()`，已授权则自动继续安装，否则在权限弹窗中提示 |
 | 签名 | Release 包沿用仓库内的 `android/app/debug.keystore`（默认调试签名），保证后续版本能覆盖升级；若改用其他签名，安装器会提示签名不一致，需要先卸载旧版（会清空本地收藏 / 歌单 / 播放会话），应用内校验也会拒绝签名不一致的安装包 |
-| 发布约定 | Release tag 形如 `v1.7.2`，资产名 `listen-music-v1.7.2.apk`（即 `listen-music-<tag>.apk`）；App 优先识别 Release 附件中第一个 HTTPS `.apk` 文件并以其 `browser_download_url` 下载；Atom 兜底时按上述资产名约定拼接下载地址 |
+| 发布约定 | Release tag 形如 `v1.7.3`，资产名 `listen-music-v1.7.3.apk`（即 `listen-music-<tag>.apk`）；App 优先识别 Release 附件中第一个 HTTPS `.apk` 文件并以其 `browser_download_url` 下载；Atom 兜底时按上述资产名约定拼接下载地址 |
 
 > 公共镜像的可用性 / 速度会随运营情况变化，失效时可在设置页切换为「自动 / 仅官方」或填写自定义镜像前缀；镜像中转方能观察更新请求与下载流量，因此应用会对下载的安装包强制校验签名与版本号，任何非官方签名的包都会被拒绝安装。
 
@@ -65,7 +65,7 @@
 
 | 通道 | 说明 |
 | --- | --- |
-| `auto`（默认） | **搜索**：优先 QQ 音乐接口（单次 6s 超时、不重试），失败后 5 分钟冷却并回退网易云公开接口；QQ 首页为空时用网易云再确认；QQ / 网易云都失败或首页为空时最终用 B 站搜索兜底。**歌单 / 榜单**：优先 Meting API（网易云→`server=netease`，QQ→`server=tencent`；`qq_hot` 仍走 `qq.getHotChart`），失败冷却 5 分钟后回退平台直连。**播放**：先试 Meting `type=url`（按歌曲平台与 id；失败平台短冷却），再走原平台流程（QQ：vkey → cyapi 详情 / 网易云同名；网易云：直连），最终用 B 站同名音频兜底。**歌词 / 封面**：Meting 曲目走 Meting，失败回退平台直连 |
+| `auto`（默认） | **搜索**：优先 QQ 音乐接口（单次 6s 超时、不重试），失败后 5 分钟冷却并回退网易云公开接口；QQ 首页为空时用网易云再确认；QQ / 网易云都失败或首页为空时最终用 B 站搜索兜底。**歌单 / 榜单**：优先 Meting API（网易云→`server=netease`，QQ→`server=tencent`；`qq_hot` 仍走 `qq.getHotChart`），失败冷却 5 分钟后回退平台直连。**播放**：先试 Meting `type=url`（按歌曲平台与 id；失败平台短冷却），再走原平台流程（QQ：vkey → cyapi 详情 / 网易云同名；网易云：直连），最终用 B 站同名音频兜底；任一步拿到试听片段（`jd-musicrep-ts`）时仅记录为最后保底，继续尝试完整音源，全部失败才返回该试听地址。**歌词 / 封面**：Meting 曲目走 Meting，失败回退平台直连 |
 | `meting` | 与 `auto` 相同的 Meting 优先与 B 站保底策略；搜索同样为 QQ → 网易云 → B 站兜底（Meting 实例不提供搜索能力）；Meting 歌单曲目播放按 `metingServer` 走 Meting `type=url` → 原平台直连 → B 站同名兜底 |
 | `qq` | 仅使用 QQ 音乐接口（搜索 / 歌单 / 播放 / 歌词 / 热歌榜）：播放先试 QQ 官方匿名 vkey，再按 cyapi 详情取地址 |
 | `netease` | 仅使用网易云公开接口直连（搜索 / 歌单 / 播放地址 / 歌词 / 封面） |
@@ -123,7 +123,7 @@ App.tsx                          根组件：导航 + 播放宿主 + 迷你播�
 index.js                         React Native 入口（注册 ListenMusic）
 app.json / package.json          应用名称、脚本与依赖（仅保留实际使用的包）
 .github/workflows/ci.yml         GitHub Actions CI：JS 类型检查 / ESLint / 单测 + Android Release 构建（arm64-v8a）
-__tests__/                       Jest 单元测试（15 个套件 / 329 项）：
+__tests__/                       Jest 单元测试（15 个套件 / 334 项）：
   update.test.ts                 版本比较 / Release 与 Atom 解析 / 镜像前缀 / 候选顺序 / 并发检查与宽限回退
   updateDownload.test.ts         下载多源回退 / 续传标记 / 取消 / 错误归并
   lyric.test.ts                  LRC 时间标签解析 / 排序 / 当前行二分与 0.15s 容差 / mergeLyrics 容差合并 / 偏移计算 / 翻译检测 / 点句跳转时间换算 / buildLyricRequest 保留 metingServer·urlId
@@ -133,7 +133,7 @@ __tests__/                       Jest 单元测试（15 个套件 / 329 项）�
   settingsStore.test.ts          歌词字号与翻译开关 / 收藏排序默认值 / Meting 地址规范化与持久化 / 旧设置兼容回落 / 持久化写回与非法值归一
   meting.test.ts                 Meting 地址规范化与候选 / 歌单字段映射与无效条目 / 主备切换与冷却 / error 对象·HTML·468 报错 / type=url 302 与无效跳转 / LRC 纯文本与 JSON / 封面重定向 / ping
   bilibili.test.ts               B 站歌词同名匹配优先歌手 / 直连异常回退 Meting / 全空继续下一条 / 空结果不缓存可重载 / 成功后命中缓存 / 缺少歌名不请求
-  apiRouting.test.ts             搜索兜底顺序（QQ → 网易云 → B 站）/ 翻页与显式通道 / Meting 优先与平台直连·B 站兜底 / 歌单与榜单路由 / 歌词按来源与 metingServer 路由及跨通道兜底 / 封面 / 连通性测试 / 播放地址在途去重与预取
+  apiRouting.test.ts             搜索兜底顺序（QQ → 网易云 → B 站）/ 翻页与显式通道 / Meting 优先与平台直连·B 站兜底 / 试听片段跳过并最后保底 / 歌单与榜单路由 / 歌词按来源与 metingServer 路由及跨通道兜底 / 封面 / 连通性测试 / 播放地址在途去重与预取
   failureStore.test.ts           解析失败记录新增·去重·置顶·200 条淘汰·移除·清空·hydrate 清洗·持久化
   importPlaylist.test.ts         歌单可用性检测并发限制 / 进度回调 / 确认无源跳过 · errorPolicy keep 保留抛错曲目并计入 uncertain · skip 兼容旧行为 / 顺序保持 / 取消返回 null
   playerStore.test.ts            播放队列 / 切歌 / 模式 / 随机 / 移除 / 清空 / 队列移动与下一首播放 / seek / 会话恢复与防抖持久化 / 清空立即清除会话 / 睡眠定时与倍速校验及不持久化
@@ -262,8 +262,8 @@ $env:JAVA_HOME = "<JDK 17 路径>"   # 例如 D:\env\JDK
 - `minifyEnabled` + `shrinkResources`：R8 代码压缩、混淆与资源裁剪（`android/app/proguard-rules.pro` 保留了原生模块与第三方库规则）。
 - `packaging.jniLibs.useLegacyPackaging = true`：`.so` 在 APK 内压缩存储（安装时解压）。
 - 已移除未使用的 `react-native-video` 与模板示例依赖，进一步精简依赖与安装包。
-- 对比：优化前通用包约 72.3 MB → 当前 v1.7.2 正式包 10,529,570 字节（约 10.0 MiB，较优化前减少约 86%）。
-- v1.7.2 正式包 SHA-256：`B0AA34E3EF681AD1720EE8108736FC2DA581540A9F1DE6F152500087C559955C`（仅 `arm64-v8a`，使用 `android/app/debug.keystore` 签名）。
+- 对比：优化前通用包约 72.3 MB → 当前 v1.7.3 正式包 10,530,838 字节（约 10.0 MiB，较优化前减少约 86%）。
+- v1.7.3 正式包 SHA-256：`029477602EB2C7F140C6976C993B6AE9DEA8117C2E93829214F0A60C4AD21640`（仅 `arm64-v8a`，使用 `android/app/debug.keystore` 签名）。
 - 上一正式版 v1.7.1 为 10,523,590 字节，SHA-256：`56205196B1D0FD54F381DCF75ACA11635E0C1224257758D968517D13D1205285`；v1.7.0 为 10,515,950 字节。
 
 ## 合规说明
