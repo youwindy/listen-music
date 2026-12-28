@@ -452,3 +452,94 @@ describe('歌词 / 封面 / 连通性测试', () => {
     expect(r4.message).toContain('网易云公开接口：n');
   });
 });
+
+describe('播放地址预取与在途去重', () => {
+  test('同一首非 force 请求在途时复用同一 Promise：预取与切歌解析只触发一次底层请求', async () => {
+    mockProvider = 'netease';
+    const { api, nt } = loadAll();
+    const t = track('netease', '1');
+    let resolveUrl!: (url: string | null) => void;
+    nt.getSongUrl.mockReturnValue(
+      new Promise<string | null>(resolve => {
+        resolveUrl = resolve;
+      }),
+    );
+
+    const p1 = api.getSongUrl(t);
+    const p2 = api.getSongUrl(t);
+    const prefetch = api.prefetchSongUrl(t);
+    expect(nt.getSongUrl).toHaveBeenCalledTimes(1);
+    resolveUrl('https://cdn.test/1.mp3');
+    await expect(p1).resolves.toBe('https://cdn.test/1.mp3');
+    await expect(p2).resolves.toBe('https://cdn.test/1.mp3');
+    await expect(prefetch).resolves.toBeUndefined();
+    expect(nt.getSongUrl).toHaveBeenCalledTimes(1);
+  });
+
+  test('force 请求不参与在途去重，会立即重新解析', async () => {
+    mockProvider = 'netease';
+    const { api, nt } = loadAll();
+    const t = track('netease', '1');
+    let resolveFirst!: (url: string | null) => void;
+    let resolveForced!: (url: string | null) => void;
+    nt.getSongUrl
+      .mockReturnValueOnce(
+        new Promise<string | null>(resolve => {
+          resolveFirst = resolve;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise<string | null>(resolve => {
+          resolveForced = resolve;
+        }),
+      );
+
+    const normal = api.getSongUrl(t);
+    const forced = api.getSongUrl(t, 320, true);
+    expect(nt.getSongUrl).toHaveBeenCalledTimes(2);
+    resolveFirst('https://cdn.test/normal.mp3');
+    resolveForced('https://cdn.test/forced.mp3');
+    await expect(normal).resolves.toBe('https://cdn.test/normal.mp3');
+    await expect(forced).resolves.toBe('https://cdn.test/forced.mp3');
+  });
+
+  test('prefetchSongUrl 吞掉解析异常；请求结束后在途记录清理，下次可重新解析', async () => {
+    mockProvider = 'netease';
+    const { api, nt } = loadAll();
+    const t = track('netease', '1');
+    nt.getSongUrl
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce('https://cdn.test/1.mp3');
+
+    await expect(api.prefetchSongUrl(t)).resolves.toBeUndefined();
+    await expect(api.getSongUrl(t)).resolves.toBe('https://cdn.test/1.mp3');
+    expect(nt.getSongUrl).toHaveBeenCalledTimes(2);
+  });
+
+  test('不同歌曲 / 不同通道不共享在途请求', async () => {
+    mockProvider = 'netease';
+    const { api, nt } = loadAll();
+    const t1 = track('netease', '1');
+    const t2 = track('netease', '2');
+    let resolveA!: (url: string | null) => void;
+    let resolveB!: (url: string | null) => void;
+    nt.getSongUrl
+      .mockReturnValueOnce(
+        new Promise<string | null>(resolve => {
+          resolveA = resolve;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise<string | null>(resolve => {
+          resolveB = resolve;
+        }),
+      );
+    const a = api.getSongUrl(t1);
+    const b = api.getSongUrl(t2);
+    expect(nt.getSongUrl).toHaveBeenCalledTimes(2);
+    resolveA('https://cdn.test/1.mp3');
+    resolveB('https://cdn.test/2.mp3');
+    await expect(a).resolves.toBe('https://cdn.test/1.mp3');
+    await expect(b).resolves.toBe('https://cdn.test/2.mp3');
+  });
+});

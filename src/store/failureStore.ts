@@ -8,7 +8,7 @@ import type {
 import { storageGet, storageSet } from '../services/storage';
 
 /**
- * 解析失败记录（歌单导入预解析 + 播放地址解析共用）：
+ * 解析失败记录（歌单检测 / 导入无效条目 + 播放地址解析共用）：
  * - 同一曲目同一阶段（key + stage）只保留最新一条，并置顶；
  * - 最多保留 MAX_PARSE_FAILURES 条；
  * - 持久化在 listenmusic.failures.v1，设置页可查看、单条移除与清空。

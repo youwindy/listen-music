@@ -28,7 +28,7 @@ function playlist(ids: string[]): PlaylistInfo {
   };
 }
 
-describe('resolvePlaylistTracks（歌单导入预解析）', () => {
+describe('resolvePlaylistTracks（歌单可用性检测）', () => {
   test('全部成功：保留原顺序、更新 trackCount、如实回调进度', async () => {
     const progress: Array<[number, number]> = [];
     const result = await resolvePlaylistTracks(
@@ -45,7 +45,13 @@ describe('resolvePlaylistTracks（歌单导入预解析）', () => {
     expect(result!.playlist.name).toBe('网易云歌单 3778678');
     expect(result!.playlist.id).toBe('3778678');
     expect(result!.failures).toEqual([]);
-    expect(result!.summary).toEqual({ total: 3, kept: 3, skipped: 0 });
+    expect(result!.uncertain).toEqual([]);
+    expect(result!.summary).toEqual({
+      total: 3,
+      kept: 3,
+      skipped: 0,
+      uncertain: 0,
+    });
     expect(progress).toHaveLength(3);
     expect(progress[progress.length - 1]).toEqual([3, 3]);
   });
@@ -75,14 +81,84 @@ describe('resolvePlaylistTracks（歌单导入预解析）', () => {
       { track: expect.objectContaining({ urlId: '3' }), reason: '网络超时' },
       { track: expect.objectContaining({ urlId: '5' }), reason: '解析失败' },
     ]);
-    expect(result!.summary).toEqual({ total: 5, kept: 2, skipped: 3 });
+    expect(result!.summary).toEqual({
+      total: 5,
+      kept: 2,
+      skipped: 3,
+      uncertain: 0,
+    });
+    expect(result!.uncertain).toEqual([]);
+  });
+
+  test("errorPolicy='keep'：仅无可用音源跳过；抛错曲目保留并计入 uncertain，不写入 failures", async () => {
+    const result = await resolvePlaylistTracks(
+      playlist(['1', '2', '3', '4']),
+      async t => {
+        if (t.urlId === '1') {
+          return 'https://cdn.test/1.mp3';
+        }
+        if (t.urlId === '2') {
+          return null;
+        }
+        if (t.urlId === '3') {
+          throw new Error('网络超时');
+        }
+        throw 'oops';
+      },
+      { concurrency: 2, errorPolicy: 'keep' },
+    );
+    expect(result).not.toBeNull();
+    expect(result!.playlist.tracks.map(t => t.urlId)).toEqual(['1', '3', '4']);
+    expect(result!.playlist.trackCount).toBe(3);
+    expect(result!.failures).toEqual([
+      { track: expect.objectContaining({ urlId: '2' }), reason: '暂无可用音源' },
+    ]);
+    expect(result!.uncertain).toEqual([
+      { track: expect.objectContaining({ urlId: '3' }), reason: '网络超时' },
+      { track: expect.objectContaining({ urlId: '4' }), reason: '解析失败' },
+    ]);
+    expect(result!.summary).toEqual({
+      total: 4,
+      kept: 3,
+      skipped: 1,
+      uncertain: 2,
+    });
+  });
+
+  test("errorPolicy='skip' 显式指定时保持旧行为：抛错跳过并写入 failures", async () => {
+    const result = await resolvePlaylistTracks(
+      playlist(['1', '2']),
+      async t => {
+        if (t.urlId === '1') {
+          return 'https://cdn.test/1.mp3';
+        }
+        throw new Error('boom');
+      },
+      { errorPolicy: 'skip' },
+    );
+    expect(result!.playlist.tracks.map(t => t.urlId)).toEqual(['1']);
+    expect(result!.failures).toEqual([
+      { track: expect.objectContaining({ urlId: '2' }), reason: 'boom' },
+    ]);
+    expect(result!.uncertain).toEqual([]);
+    expect(result!.summary).toEqual({
+      total: 2,
+      kept: 1,
+      skipped: 1,
+      uncertain: 0,
+    });
   });
 
   test('全部失败时返回空曲目列表与完整失败明细', async () => {
     const result = await resolvePlaylistTracks(playlist(['1', '2']), async () => null);
     expect(result!.playlist.tracks).toEqual([]);
     expect(result!.playlist.trackCount).toBe(0);
-    expect(result!.summary).toEqual({ total: 2, kept: 0, skipped: 2 });
+    expect(result!.summary).toEqual({
+      total: 2,
+      kept: 0,
+      skipped: 2,
+      uncertain: 0,
+    });
     expect(result!.failures.map(f => f.track.urlId)).toEqual(['1', '2']);
   });
 
@@ -93,7 +169,8 @@ describe('resolvePlaylistTracks（歌单导入预解析）', () => {
     expect(result).toEqual({
       playlist: expect.objectContaining({ tracks: [], trackCount: 0 }),
       failures: [],
-      summary: { total: 0, kept: 0, skipped: 0 },
+      uncertain: [],
+      summary: { total: 0, kept: 0, skipped: 0, uncertain: 0 },
     });
   });
 
@@ -128,7 +205,12 @@ describe('resolvePlaylistTracks（歌单导入预解析）', () => {
     }
     const result = await task;
     expect(maxActive).toBe(2);
-    expect(result!.summary).toEqual({ total: 6, kept: 6, skipped: 0 });
+    expect(result!.summary).toEqual({
+      total: 6,
+      kept: 6,
+      skipped: 0,
+      uncertain: 0,
+    });
   });
 
   test('取消后返回 null 且不再回调进度 / 不再开始新任务', async () => {

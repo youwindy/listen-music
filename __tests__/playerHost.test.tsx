@@ -7,6 +7,7 @@ const mockStorageGet = jest.fn<Promise<unknown>, [string]>();
 const mockStorageSet = jest.fn<Promise<void>, [string, unknown]>();
 const mockGetSongUrl =
   jest.fn<Promise<string | null>, [unknown, number?, boolean?]>();
+const mockPrefetchSongUrl = jest.fn<Promise<void>, [unknown]>();
 
 const mockPrepareTrack = jest.fn();
 const mockPlayUrl = jest.fn();
@@ -50,6 +51,7 @@ jest.mock('../src/services/musicPlayer', () => ({
 jest.mock('../src/api', () => ({
   getSongUrl: (...args: [unknown, number?, boolean?]) =>
     mockGetSongUrl(...args),
+  prefetchSongUrl: (...args: [unknown]) => mockPrefetchSongUrl(...args),
 }));
 
 import PlayerHost from '../src/playback/PlayerHost';
@@ -137,6 +139,7 @@ beforeEach(async () => {
   mockStorageGet.mockReset().mockResolvedValue(null);
   mockStorageSet.mockReset().mockResolvedValue(undefined);
   mockGetSongUrl.mockReset();
+  mockPrefetchSongUrl.mockReset().mockResolvedValue(undefined);
   mockPrepareTrack.mockReset();
   mockPlayUrl.mockReset();
   mockReplayNative.mockReset();
@@ -1006,5 +1009,48 @@ describe('解析失败记录（播放阶段）', () => {
       stage: 'playback',
       reason: '播放失败',
     });
+  });
+});
+
+describe('后台预取下一首', () => {
+  test('当前曲开始播放后只预取队列中的下一首，最后一首不预取', async () => {
+    const [a, b, c] = makeTracks(3);
+    await playSimple([a, b, c], 0);
+    await flush();
+    expect(mockPrefetchSongUrl).toHaveBeenCalledTimes(1);
+    expect(mockPrefetchSongUrl).toHaveBeenCalledWith(b);
+
+    mockPrefetchSongUrl.mockClear();
+    mockGetSongUrl.mockClear();
+    await act(async () => {
+      player().playQueue([a, b, c], 2);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await flush();
+    expect(mockGetSongUrl).toHaveBeenCalledWith(c);
+    expect(mockPrefetchSongUrl).not.toHaveBeenCalled();
+  });
+
+  test('单曲队列不预取', async () => {
+    const [a] = makeTracks(1);
+    await playSimple([a], 0);
+    await flush();
+    expect(mockPrefetchSongUrl).not.toHaveBeenCalled();
+    expect(mockPlayUrl).toHaveBeenCalledTimes(1);
+  });
+
+  test('预取失败不影响当前播放、不切歌、不写解析失败记录', async () => {
+    const [a, b] = makeTracks(2);
+    mockPrefetchSongUrl.mockRejectedValueOnce(new Error('prefetch down'));
+    await playSimple([a, b], 0);
+    await flush();
+    expect(mockPrefetchSongUrl).toHaveBeenCalledWith(b);
+    expect(player().index).toBe(0);
+    expect(player().error).toBeNull();
+    expect(player().isPlaying).toBe(true);
+    expect(mockPlayUrl).toHaveBeenCalledTimes(1);
+    expect(useFailureStore.getState().records).toEqual([]);
+    expect(mockGetSongUrl).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { PermissionsAndroid, Platform } from 'react-native';
-import { getSongUrl } from '../api';
+import { getSongUrl, prefetchSongUrl } from '../api';
 import {
   addMusicPlayerListener,
   playUrl,
@@ -178,6 +178,10 @@ export default function PlayerHost() {
             if (!usePlayerStore.getState().isPlaying) {
               setNativePlaying(false);
             }
+            const nextTrack = curState.queue[curState.index + 1];
+            if (nextTrack && nextTrack.key !== cur.key) {
+              prefetchSongUrl(nextTrack).catch(() => {});
+            }
           } else {
             skip('播放失败');
           }
@@ -343,6 +347,11 @@ export default function PlayerHost() {
           // 解析期间用户若在 App 内暂停，则保持暂停
           if (!usePlayerStore.getState().isPlaying) {
             setNativePlaying(false);
+          }
+          // 当前曲已开始播放：后台预取下一首地址，预取失败不影响播放 / 不写失败记录
+          const nextTrack = cur.queue[cur.index + 1];
+          if (nextTrack && nextTrack.key !== key) {
+            prefetchSongUrl(nextTrack).catch(() => {});
           }
         } else {
           handleUnavailable('暂无可用音源');

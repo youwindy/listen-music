@@ -516,10 +516,10 @@ async function resolveMetingSongUrl(
   return null;
 }
 
-export async function getSongUrl(
+async function resolveSongUrl(
   track: TrackUrlInput,
-  br = 320,
-  force = false,
+  br: number,
+  force: boolean,
 ): Promise<string | null> {
   if (track.source === 'bilibili') {
     return bb.getSongUrl(track, br, force);
@@ -562,6 +562,68 @@ export async function getSongUrl(
     return nt.getSongUrl(track, br, force);
   }
   return null;
+}
+
+/**
+ * 非 force 请求的在途去重：后台预取下一首与真正切歌解析同一首歌时复用同一个 Promise，
+ * 避免重复走完整回退链路；force（报错重试）始终重新解析。
+ */
+const songUrlInflight = new Map<string, Promise<string | null>>();
+
+function songUrlInflightKey(
+  track: TrackUrlInput,
+  br: number,
+  mode: ProviderMode,
+): string {
+  return [
+    mode,
+    br,
+    track.source,
+    track.urlId,
+    track.metingServer ?? '',
+    track.qqQuery ?? '',
+    track.qqIndex ?? '',
+    track.qqNum ?? '',
+  ].join('|');
+}
+
+export async function getSongUrl(
+  track: TrackUrlInput,
+  br = 320,
+  force = false,
+): Promise<string | null> {
+  if (force) {
+    return resolveSongUrl(track, br, true);
+  }
+  const key = songUrlInflightKey(track, br, currentMode());
+  const inflight = songUrlInflight.get(key);
+  if (inflight) {
+    return inflight;
+  }
+  const task = resolveSongUrl(track, br, false);
+  songUrlInflight.set(key, task);
+  try {
+    return await task;
+  } finally {
+    if (songUrlInflight.get(key) === task) {
+      songUrlInflight.delete(key);
+    }
+  }
+}
+
+/**
+ * 后台预取下一首的播放地址（写入各接口 4 分钟缓存，供切歌直接命中）。
+ * 预取失败不记录解析失败、不弹提示；真正切换时仍会按正常流程重新解析并处理失败。
+ */
+export async function prefetchSongUrl(
+  track: TrackUrlInput,
+  br = 320,
+): Promise<void> {
+  try {
+    await getSongUrl(track, br, false);
+  } catch {
+    // 忽略预取失败
+  }
 }
 
 /* ------------------------------ 歌词 ------------------------------ */

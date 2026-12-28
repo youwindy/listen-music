@@ -8,16 +8,21 @@ function normalizeText(value: string): string {
   return value.trim().toLowerCase();
 }
 
-/** 在收藏列表中按歌名 / 歌手 / 专辑做本地搜索（忽略大小写与首尾空格）。 */
-export function filterFavorites(favorites: Track[], query: string): Track[] {
+/** 在曲目列表中按歌名 / 歌手 / 专辑做本地搜索（忽略大小写与首尾空格），空查询原样返回。 */
+export function filterTracks(tracks: Track[], query: string): Track[] {
   const keyword = normalizeText(query);
   if (!keyword) {
-    return favorites;
+    return tracks;
   }
-  return favorites.filter(track => {
+  return tracks.filter(track => {
     const fields = [track.name, track.album ?? '', ...track.artists];
     return fields.some(field => normalizeText(field).includes(keyword));
   });
+}
+
+/** 在收藏列表中按歌名 / 歌手 / 专辑做本地搜索（忽略大小写与首尾空格）。 */
+export function filterFavorites(favorites: Track[], query: string): Track[] {
+  return filterTracks(favorites, query);
 }
 
 /** 收藏排序：recent 保持传入顺序（最近收藏在前），其余返回新数组稳定排序。 */

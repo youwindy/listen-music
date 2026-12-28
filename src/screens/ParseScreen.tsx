@@ -11,42 +11,36 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/types';
-import { getPlaylistForImport, getSongUrl, resolvePlaylistInput } from '../api';
+import { getPlaylistForImport, resolvePlaylistInput } from '../api';
 import { useSettingsStore } from '../store/settingsStore';
 import { useFailureStore } from '../store/failureStore';
-import { resolvePlaylistTracks } from '../utils/importPlaylist';
 import { colors, radius, spacing } from '../theme';
-
-type Stage = 'idle' | 'loading' | 'resolving';
 
 /**
  * 歌单导入页：
- * 解析链接 / 文案 / ID → 拉取歌单 → 逐首预解析播放地址（并发 4，Meting → 原平台 → B 站兜底）→
- * 仍无法解析的曲目跳过并写入「解析失败记录」，只把成功曲目交给歌单页展示 / 保存。
+ * 解析链接 / 文案 / ID → 拉取歌单 → 记录 Meting 无效条目 → 直接打开歌单页。
+ * 导入阶段不再逐首预解析播放地址；播放时按需解析并自动跳过失败曲目，
+ * 想提前清理时在歌单页点击「检测可播放」。
  */
 export default function ParseScreen() {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const provider = useSettingsStore(s => s.provider);
   const [text, setText] = useState('');
-  const [stage, setStage] = useState<Stage>('idle');
-  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [loading, setLoading] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cancelRef = useRef(false);
 
-  const busy = stage !== 'idle';
-
   const onParse = async () => {
-    if (busy) {
+    if (loading) {
       return;
     }
     Keyboard.dismiss();
     setError(null);
     cancelRef.current = false;
     setCancelling(false);
-    setProgress({ done: 0, total: 0 });
-    setStage('loading');
+    setLoading(true);
     try {
       const ref = await resolvePlaylistInput(
         text,
@@ -70,78 +64,37 @@ export default function ParseScreen() {
           reason: item.reason,
         });
       });
-
-      setProgress({ done: 0, total: loaded.playlist.tracks.length });
-      setStage('resolving');
-      const result = await resolvePlaylistTracks(
-        loaded.playlist,
-        track => getSongUrl(track),
-        {
-          concurrency: 4,
-          onProgress: (done, total) => {
-            if (!cancelRef.current) {
-              setProgress({ done, total });
-            }
-          },
-          isCancelled: () => cancelRef.current,
-        },
-      );
-      if (!result || cancelRef.current) {
-        return;
-      }
-      const failureStore = useFailureStore.getState();
-      result.failures.forEach(failure => {
-        failureStore.record({
-          key: failure.track.key,
-          name: failure.track.name || '未知歌曲',
-          artists: failure.track.artists,
-          source: failure.track.source,
-          stage: 'import',
-          reason: failure.reason,
-        });
-      });
       navigation.replace('Playlist', {
-        id: result.playlist.id,
-        source: result.playlist.source,
-        title: result.playlist.name,
-        snapshot: result.playlist,
-        importSummary: result.summary,
+        id: loaded.playlist.id,
+        source: loaded.playlist.source,
+        title: loaded.playlist.name,
+        snapshot: loaded.playlist,
       });
     } catch (e) {
       if (!cancelRef.current) {
         setError(e instanceof Error ? e.message : '解析失败');
       }
     } finally {
-      setStage('idle');
+      setLoading(false);
       setCancelling(false);
-      setProgress({ done: 0, total: 0 });
     }
   };
 
   const onCancel = () => {
-    if (!busy || cancelling) {
+    if (!loading || cancelling) {
       return;
     }
     cancelRef.current = true;
     setCancelling(true);
   };
 
-  const progressText =
-    stage === 'loading'
-      ? '正在获取歌单…'
-      : stage === 'resolving'
-      ? progress.total > 0
-        ? `正在解析播放地址 ${progress.done}/${progress.total}…`
-        : '正在解析播放地址…'
-      : '';
-
   return (
     <View style={styles.container}>
       <Text style={styles.label}>歌单链接 / 分享文案 / 歌单 ID</Text>
       <TextInput
-        style={[styles.input, busy && styles.inputDisabled]}
+        style={[styles.input, loading && styles.inputDisabled]}
         multiline
-        editable={!busy}
+        editable={!loading}
         value={text}
         onChangeText={setText}
         placeholder={
@@ -154,11 +107,11 @@ export default function ParseScreen() {
         selectionColor={colors.accent}
       />
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      {busy ? (
+      {loading ? (
         <View style={styles.progressBox}>
           <ActivityIndicator color={colors.accent} />
           <Text style={styles.progressText}>
-            {cancelling ? '正在取消…' : progressText}
+            {cancelling ? '正在取消…' : '正在获取歌单…'}
           </Text>
         </View>
       ) : null}
@@ -168,18 +121,18 @@ export default function ParseScreen() {
           accessibilityLabel="解析并打开"
           style={[
             styles.btn,
-            busy && styles.btnDisabled,
-            busy && styles.btnFlex,
+            loading && styles.btnDisabled,
+            loading && styles.btnFlex,
           ]}
           onPress={onParse}
-          disabled={busy}>
-          {busy && !cancelling ? (
+          disabled={loading}>
+          {loading && !cancelling ? (
             <ActivityIndicator color="#fff" />
           ) : (
             <Text style={styles.btnText}>解析并打开</Text>
           )}
         </Pressable>
-        {busy ? (
+        {loading ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="取消导入"
@@ -193,9 +146,9 @@ export default function ParseScreen() {
       <Text style={styles.hint}>
         支持网易云音乐 / QQ 音乐歌单链接、分享文案、短链或纯数字歌单 ID；纯数字 ID
         默认按网易云解析，切换到「仅 QQ 音乐」后按 QQ 音乐解析（QQ 歌单 ID 需
-        ≥200000）。导入时会逐首预解析播放地址：Meting / 原平台拿不到可用地址的曲目先用
-        B 站同名音频兜底，仍失败的曲目会跳过并记录到「设置 → 解析失败记录」，只保留可播放的曲目。
-        解析成功后可点击「保存歌单」保存到「我的 - 歌单」。
+        ≥200000）。导入会立即打开歌单，播放时再按需解析播放地址（Meting →
+        原平台 → B 站同名兜底），无法播放的曲目会自动跳过并记录到「设置 →
+        解析失败记录」。如需提前清理，可在歌单页点击「检测可播放」。
       </Text>
     </View>
   );

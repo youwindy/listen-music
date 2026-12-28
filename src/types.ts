@@ -4,7 +4,7 @@ export type TrackSource = 'netease' | 'qq' | 'bilibili' | 'meting';
 /** Meting API 数据源平台（netease=网易云音乐，tencent=QQ 音乐）。 */
 export type MetingServer = 'netease' | 'tencent';
 
-/** 解析失败发生的阶段：歌单导入预解析 / 播放地址解析。 */
+/** 解析失败发生的阶段：歌单检测 / 导入无效条目 / 播放地址解析。 */
 export type ParseFailureStage = 'import' | 'playback';
 
 /** 本地持久化的解析失败记录（导入与播放共用，按 key + stage 去重）。 */

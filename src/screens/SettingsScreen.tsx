@@ -277,8 +277,8 @@ export default function SettingsScreen() {
       <Text style={styles.sectionTitle}>歌单导入</Text>
       <View style={styles.card}>
         <Text style={styles.importDesc}>
-          粘贴网易云音乐 / QQ 音乐歌单链接、分享文案、短链，或直接输入歌单 ID。导入时会逐首预解析播放地址：优先
-          Meting / 原平台直连，拿不到可用地址时用 B 站同名音频兜底；仍失败的曲目会跳过并记录到下方「解析失败记录」，只保留可播放的曲目。
+          粘贴网易云音乐 / QQ 音乐歌单链接、分享文案、短链，或直接输入歌单 ID。导入会立即打开歌单，播放时再按需解析播放地址（优先
+          Meting / 原平台直连，拿不到可用地址时用 B 站同名音频兜底）；无法播放的曲目会自动跳过并记录到下方「解析失败记录」。想在导入后提前清理，可在歌单页点击「检测可播放」。
         </Text>
         <Pressable
           accessibilityRole="button"
@@ -462,7 +462,7 @@ export default function SettingsScreen() {
       <View style={styles.card}>
         {failures.length === 0 ? (
           <Text style={styles.failureEmpty}>
-            暂无解析失败记录。歌单导入预解析或播放时无法获取可用地址的曲目会自动跳过并记录在这里（同一曲目同一阶段只保留最新一条，最多 200 条）。
+            暂无解析失败记录。歌单检测可播放（含 Meting 无效条目）或播放时无法获取可用地址的曲目会自动跳过并记录在这里（同一曲目同一阶段只保留最新一条，最多 200 条）。
           </Text>
         ) : (
           <>
@@ -662,7 +662,7 @@ export default function SettingsScreen() {
         <View style={styles.divider} />
         <Text style={styles.about}>
           本应用通过公共接口与可选的 Meting API 服务获取歌曲搜索、榜单、歌单、歌词与播放地址，仅供个人学习与自用。不提供
-          VIP / 付费歌曲破解；Meting 或原平台拿不到可用地址时优先用 B 站同名音频兜底，仍失败的曲目在导入时跳过并记录、播放时自动跳过并记录。
+          VIP / 付费歌曲破解；Meting 或原平台拿不到可用地址时优先用 B 站同名音频兜底，仍失败的曲目在播放时或歌单页「检测可播放」时跳过并记录。
           应用内更新从 GitHub Releases（或镜像）获取官方安装包，安装前会校验包名、版本号与签名，升级前请保持网络畅通。
         </Text>
       </View>

@@ -2,6 +2,7 @@ import type { Track } from '../src/types';
 import {
   filterAndSortFavorites,
   filterFavorites,
+  filterTracks,
   sortFavorites,
 } from '../src/utils/library';
 
@@ -49,6 +50,42 @@ describe('收藏搜索', () => {
   test('无匹配返回空数组，不修改原列表', () => {
     expect(filterFavorites(list, '不存在的关键词')).toEqual([]);
     expect(list).toHaveLength(3);
+  });
+});
+
+describe('歌单内搜索（filterTracks）', () => {
+  const playlist = [
+    track('1', { name: '晴天', artists: ['周杰伦'], album: '叶惠美' }),
+    track('2', { name: 'Hello', artists: ['Adele'], album: '25' }),
+    track('3', {
+      name: '稻香',
+      artists: ['周杰伦', '温岚'],
+      album: '魔杰座',
+    }),
+    track('4', { name: '夜曲', artists: ['周杰伦'], album: '十一月的萧邦' }),
+  ];
+
+  test('空查询与纯空白查询原样返回列表', () => {
+    expect(filterTracks(playlist, '')).toBe(playlist);
+    expect(filterTracks(playlist, '   ')).toBe(playlist);
+  });
+
+  test('按歌名 / 歌手 / 专辑匹配，忽略大小写与首尾空格，保持原顺序', () => {
+    expect(filterTracks(playlist, ' 晴天 ').map(t => t.id)).toEqual(['1']);
+    expect(filterTracks(playlist, '周杰伦').map(t => t.id)).toEqual([
+      '1',
+      '3',
+      '4',
+    ]);
+    expect(filterTracks(playlist, '温岚').map(t => t.id)).toEqual(['3']);
+    expect(filterTracks(playlist, '魔杰座').map(t => t.id)).toEqual(['3']);
+    expect(filterTracks(playlist, 'hello').map(t => t.id)).toEqual(['2']);
+    expect(filterTracks(playlist, 'ADELE').map(t => t.id)).toEqual(['2']);
+  });
+
+  test('无匹配返回空数组，不修改原列表', () => {
+    expect(filterTracks(playlist, '不存在的关键词')).toEqual([]);
+    expect(playlist.map(t => t.id)).toEqual(['1', '2', '3', '4']);
   });
 });
 
