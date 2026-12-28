@@ -5,7 +5,7 @@
 - GitHub 仓库：<https://github.com/youwindy/listen-music>
 - 下载最新版：<https://github.com/youwindy/listen-music/releases/latest>
 - 应用名：**听歌** ｜ 包名：`com.listenmusic.app` ｜ React Native 注册名：`ListenMusic`
-- 当前版本：**v1.7.3**（`versionCode 13`），[Release 页面](https://github.com/youwindy/listen-music/releases)
+- 当前版本：**v1.7.3**（`versionCode 13`），[Release v1.7.3](https://github.com/youwindy/listen-music/releases/tag/v1.7.3)
 - 构建产物：`android/app/build/outputs/apk/release/app-release.apk`
 
 ## 功能
