@@ -4,14 +4,27 @@
 
 /**
  * 接口通道：
- * - auto：搜索优先 QQ 音乐接口，失败时自动回退到网易云公开接口直连；
- *   播放时 QQ / 网易云拿不到可用地址的歌曲会自动用 B 站同名音频兜底
+ * - auto：歌单 / 榜单 / 播放地址优先 Meting API（未冷却时），失败回退 QQ / 网易云直连；
+ *   搜索优先 QQ 音乐接口，失败时回退网易云公开接口；全部失败或无结果时用 B 站搜索兜底；
+ *   播放地址最终仍拿不到时用 B 站同名音频兜底
+ * - meting：歌单 / 播放 / 歌词 / 封面优先 Meting API，失败回退原平台直连与 B 站同名兜底；
+ *   搜索走 QQ → 网易云 → B 站搜索兜底（Meting 实例不提供搜索）
  * - qq：仅使用 QQ 音乐接口（搜索 / 歌单 / 播放 / 歌词 / 热歌榜）
  * - netease：直接请求网易云公开接口
  * - bilibili：仅使用 B 站公开接口（视频搜索 + 音频流 + 同名歌词匹配）
  */
-export type ProviderMode = 'auto' | 'qq' | 'netease' | 'bilibili';
+export type ProviderMode = 'auto' | 'qq' | 'netease' | 'bilibili' | 'meting';
 export const DEFAULT_PROVIDER: ProviderMode = 'auto';
+
+/**
+ * Meting API 服务地址（Meting 接口约定：BASE?server=netease|tencent&type=...&id=...）。
+ * 默认主地址支持网易云搜索 / 歌单 / 播放 / 歌词与封面直链；使用默认主地址时请求失败会自动尝试内置备用地址。
+ * Release 包禁止明文 HTTP，地址统一要求 HTTPS（http:// 会被自动升级）。
+ */
+export const DEFAULT_METING_API = 'https://met.liiiu.cn/meting/api';
+
+/** 默认 Meting 主地址失败时依次尝试的内置备用地址。 */
+export const METING_API_FALLBACKS = ['https://api.injahow.cn/meting/'];
 
 /** 公共接口会对默认 UA 返回 503，需要携带浏览器 UA。 */
 export const BROWSER_UA =
@@ -66,7 +79,7 @@ export const HOT_KEYWORDS = [
  * 应用版本号（需与 android/app/build.gradle 的 versionName、package.json 的 version 保持一致；
  * 运行时优先以原生 PackageInfo.versionName 为准）。
  */
-export const APP_VERSION = '1.6.1';
+export const APP_VERSION = '1.7.0';
 
 /** 更新源策略：mirror=镜像优先，auto=官方优先失败走镜像，official=仅官方。 */
 export type UpdateSourceMode = 'mirror' | 'auto' | 'official';

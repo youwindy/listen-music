@@ -3,10 +3,12 @@ import {
   formatBytes,
   formatCountdown,
   formatDate,
+  formatDateTime,
   formatDurationMs,
   formatLyricOffset,
   formatPlaybackRate,
   formatTime,
+  sourceLabel,
 } from '../src/utils/format';
 
 describe('formatTime', () => {
@@ -119,5 +121,24 @@ describe('formatLyricOffset', () => {
     expect(formatLyricOffset(-0.5)).toBe('-0.5s');
     expect(formatLyricOffset(-5)).toBe('-5.0s');
     expect(formatLyricOffset(NaN)).toBe('0.0s');
+  });
+});
+
+describe('formatDateTime / sourceLabel', () => {
+  test('formatDateTime 输出 YYYY-MM-DD HH:mm，非法值返回空字符串', () => {
+    const d = new Date(2026, 11, 29, 9, 5, 30).getTime();
+    expect(formatDateTime(d)).toBe('2026-12-29 09:05');
+    expect(formatDateTime(0)).toBe('');
+    expect(formatDateTime(-1)).toBe('');
+    expect(formatDateTime(NaN)).toBe('');
+    expect(formatDateTime(Infinity)).toBe('');
+  });
+
+  test('sourceLabel 覆盖四种来源与未知来源', () => {
+    expect(sourceLabel('qq')).toBe('QQ 音乐');
+    expect(sourceLabel('netease')).toBe('网易云');
+    expect(sourceLabel('bilibili')).toBe('B 站');
+    expect(sourceLabel('meting')).toBe('Meting API');
+    expect(sourceLabel('other')).toBe('未知来源');
   });
 });

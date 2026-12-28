@@ -1,0 +1,454 @@
+import type { PlaylistInfo, Track } from '../src/types';
+import type { ProviderMode } from '../src/config';
+
+let mockProvider: ProviderMode = 'auto';
+
+jest.mock('../src/store/settingsStore', () => ({
+  useSettingsStore: { getState: () => ({ provider: mockProvider }) },
+}));
+jest.mock('../src/api/qq', () => ({
+  searchSongs: jest.fn(),
+  getFreeSongUrl: jest.fn(),
+  getSongUrl: jest.fn(),
+  getPlaylist: jest.fn(),
+  getHotChart: jest.fn(),
+  getLyric: jest.fn(),
+  getPicUrl: jest.fn(),
+  ping: jest.fn(),
+}));
+jest.mock('../src/api/netease', () => ({
+  SEARCH_PAGE_SIZE: 20,
+  searchSongs: jest.fn(),
+  getPlaylist: jest.fn(),
+  getSongUrl: jest.fn(),
+  getLyric: jest.fn(),
+  getPicUrl: jest.fn(),
+  ping: jest.fn(),
+}));
+jest.mock('../src/api/bilibili', () => ({
+  searchSongs: jest.fn(),
+  getSongUrl: jest.fn(),
+  getLyric: jest.fn(),
+  ping: jest.fn(),
+}));
+jest.mock('../src/api/meting', () => ({
+  loadPlaylist: jest.fn(),
+  getSongUrl: jest.fn(),
+  getLyric: jest.fn(),
+  getPicUrl: jest.fn(),
+  ping: jest.fn(),
+}));
+
+type IndexModule = typeof import('../src/api/index');
+type ApiMocks = {
+  qq: Record<
+    | 'searchSongs'
+    | 'getFreeSongUrl'
+    | 'getSongUrl'
+    | 'getPlaylist'
+    | 'getHotChart'
+    | 'getLyric'
+    | 'getPicUrl'
+    | 'ping',
+    jest.Mock
+  >;
+  nt: Record<
+    | 'searchSongs'
+    | 'getPlaylist'
+    | 'getSongUrl'
+    | 'getLyric'
+    | 'getPicUrl'
+    | 'ping',
+    jest.Mock
+  >;
+  bb: Record<
+    'searchSongs' | 'getSongUrl' | 'getLyric' | 'ping',
+    jest.Mock
+  >;
+  meting: Record<
+    'loadPlaylist' | 'getSongUrl' | 'getLyric' | 'getPicUrl' | 'ping',
+    jest.Mock
+  >;
+};
+
+function loadAll(): { api: IndexModule } & ApiMocks {
+  jest.resetModules();
+  const api = require('../src/api/index') as IndexModule;
+  return {
+    api,
+    qq: require('../src/api/qq'),
+    nt: require('../src/api/netease'),
+    bb: require('../src/api/bilibili'),
+    meting: require('../src/api/meting'),
+  };
+}
+
+function track(
+  source: Track['source'],
+  id: string,
+  extra: Partial<Track> = {},
+): Track {
+  return {
+    key: `${source}:${id}`,
+    id,
+    urlId: id,
+    lyricId: id,
+    picId: '',
+    source,
+    name: '歌曲1',
+    artists: ['歌手'],
+    album: '',
+    duration: 180_000,
+    ...extra,
+  };
+}
+
+beforeEach(() => {
+  mockProvider = 'auto';
+});
+
+describe('搜索兜底顺序（QQ → 网易云 → B 站）', () => {
+  test('auto：QQ 失败、网易云失败时用 B 站搜索兜底；5 分钟内再次搜索跳过 QQ', async () => {
+    const { api, qq, nt, bb } = loadAll();
+    const bili = [track('bilibili', 'BV1xx')];
+    qq.searchSongs.mockRejectedValue(new Error('qq down'));
+    nt.searchSongs.mockRejectedValue(new Error('nt down'));
+    bb.searchSongs.mockResolvedValue(bili);
+
+    await expect(api.searchSongs('周杰伦', 1)).resolves.toEqual(bili);
+    expect(qq.searchSongs).toHaveBeenCalledTimes(1);
+    expect(nt.searchSongs).toHaveBeenCalledTimes(1);
+    expect(bb.searchSongs).toHaveBeenCalledWith('周杰伦', 1, 20);
+
+    qq.searchSongs.mockClear();
+    nt.searchSongs.mockClear();
+    bb.searchSongs.mockClear();
+    nt.searchSongs.mockRejectedValue(new Error('nt down'));
+    bb.searchSongs.mockResolvedValue(bili);
+    await expect(api.searchSongs('林俊杰', 1)).resolves.toEqual(bili);
+    expect(qq.searchSongs).not.toHaveBeenCalled();
+    expect(bb.searchSongs).toHaveBeenCalledTimes(1);
+  });
+
+  test('auto：QQ 首页为空时用网易云确认，网易云有结果则不调用 B 站', async () => {
+    const { api, qq, nt, bb } = loadAll();
+    const ntList = [track('netease', '1')];
+    qq.searchSongs.mockResolvedValue([]);
+    nt.searchSongs.mockResolvedValue(ntList);
+
+    await expect(api.searchSongs('晴天', 1)).resolves.toEqual(ntList);
+    expect(bb.searchSongs).not.toHaveBeenCalled();
+  });
+
+  test('auto：QQ 与网易云首页都为空时最终用 B 站兜底', async () => {
+    const { api, qq, nt, bb } = loadAll();
+    const bili = [track('bilibili', 'BV2')];
+    qq.searchSongs.mockResolvedValue([]);
+    nt.searchSongs.mockResolvedValue([]);
+    bb.searchSongs.mockResolvedValue(bili);
+
+    await expect(api.searchSongs('不存在', 1)).resolves.toEqual(bili);
+    expect(bb.searchSongs).toHaveBeenCalledTimes(1);
+  });
+
+  test('翻页失败不混入其它来源结果；显式通道不额外兜底', async () => {
+    const { api, qq, nt, bb } = loadAll();
+    qq.searchSongs.mockResolvedValue([track('qq', 'p1')]);
+    await api.searchSongs('周杰伦', 1);
+    qq.searchSongs.mockRejectedValueOnce(new Error('page2 failed'));
+    await expect(api.searchSongs('周杰伦', 2)).rejects.toThrow('page2 failed');
+    expect(nt.searchSongs).not.toHaveBeenCalled();
+    expect(bb.searchSongs).not.toHaveBeenCalled();
+
+    mockProvider = 'qq';
+    const explicit = loadAll();
+    explicit.qq.searchSongs.mockRejectedValue(new Error('qq only failed'));
+    await expect(explicit.api.searchSongs('周杰伦', 1)).rejects.toThrow(
+      'qq only failed',
+    );
+    expect(explicit.nt.searchSongs).not.toHaveBeenCalled();
+    expect(explicit.bb.searchSongs).not.toHaveBeenCalled();
+  });
+});
+
+describe('播放地址：Meting 优先 → 原平台直连 → B 站兜底', () => {
+  test('auto：网易云歌曲先试 Meting，成功则不请求网易云直连', async () => {
+    const { api, nt, meting, bb } = loadAll();
+    meting.getSongUrl.mockResolvedValue('https://meting.test/1.mp3');
+    const t = track('netease', '5257138');
+    await expect(api.getSongUrl(t)).resolves.toBe('https://meting.test/1.mp3');
+    expect(meting.getSongUrl).toHaveBeenCalledWith(
+      { urlId: '5257138', metingServer: 'netease' },
+      320,
+      false,
+      { timeoutMs: 6000 },
+    );
+    expect(nt.getSongUrl).not.toHaveBeenCalled();
+    expect(bb.searchSongs).not.toHaveBeenCalled();
+  });
+
+  test('auto：Meting 无地址时回退网易云直连；再失败用 B 站同名兜底', async () => {
+    const { api, nt, meting, bb } = loadAll();
+    const t = track('netease', '1');
+    meting.getSongUrl.mockResolvedValue(null);
+    nt.getSongUrl.mockResolvedValue('https://nt.test/1.mp3');
+    await expect(api.getSongUrl(t)).resolves.toBe('https://nt.test/1.mp3');
+    expect(nt.getSongUrl).toHaveBeenCalledWith(t, 320, false);
+
+    nt.getSongUrl.mockResolvedValue(null);
+    bb.searchSongs.mockResolvedValue([track('bilibili', 'BVx', { key: 'bilibili:BVx' })]);
+    bb.getSongUrl.mockResolvedValue('https://bili.test/audio.m4s');
+    await expect(api.getSongUrl(t)).resolves.toBe('https://bili.test/audio.m4s');
+    expect(bb.getSongUrl).toHaveBeenCalledWith({ urlId: 'BVx' }, 320, false);
+  });
+
+  test('auto：QQ 歌曲先试 Meting（tencent），Meting 不可用再走 vkey / 原流程', async () => {
+    const { api, qq, meting, bb } = loadAll();
+    const t = track('qq', '004EALe94Pdesa');
+    meting.getSongUrl.mockResolvedValue(null);
+    qq.getFreeSongUrl.mockResolvedValue('https://qq.test/free.mp3');
+    await expect(api.getSongUrl(t)).resolves.toBe('https://qq.test/free.mp3');
+    expect(meting.getSongUrl).toHaveBeenCalledWith(
+      { urlId: '004EALe94Pdesa', metingServer: 'tencent' },
+      320,
+      false,
+      { timeoutMs: 6000 },
+    );
+    expect(qq.getFreeSongUrl).toHaveBeenCalledWith(t, false);
+    expect(bb.searchSongs).not.toHaveBeenCalled();
+  });
+
+  test('meting 歌单曲目：Meting → 原平台直连（按 server）→ B 站兜底', async () => {
+    const { api, meting, nt, qq, bb } = loadAll();
+    mockProvider = 'meting';
+    const ntTrack = track('meting', 'netease:123', {
+      urlId: '123',
+      metingServer: 'netease',
+    });
+    meting.getSongUrl.mockResolvedValue(null);
+    nt.getSongUrl.mockResolvedValue('https://nt.test/123.mp3');
+    await expect(api.getSongUrl(ntTrack)).resolves.toBe(
+      'https://nt.test/123.mp3',
+    );
+    expect(meting.getSongUrl).toHaveBeenCalledWith(
+      { urlId: '123', metingServer: 'netease' },
+      320,
+      false,
+      { timeoutMs: 12000 },
+    );
+    expect(nt.getSongUrl).toHaveBeenCalledWith({ urlId: '123' }, 320, false);
+
+    const qqTrack = track('meting', 'tencent:mid1', {
+      urlId: 'mid1',
+      metingServer: 'tencent',
+    });
+    meting.getSongUrl.mockRejectedValue(new Error('meting down'));
+    qq.getSongUrl.mockResolvedValue('https://qq.test/mid1.mp3');
+    await expect(api.getSongUrl(qqTrack)).resolves.toBe(
+      'https://qq.test/mid1.mp3',
+    );
+    expect(qq.getSongUrl).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'qq', urlId: 'mid1' }),
+      320,
+      false,
+    );
+
+    qq.getSongUrl.mockResolvedValue(null);
+    bb.searchSongs.mockResolvedValue([track('bilibili', 'BVm')]);
+    bb.getSongUrl.mockResolvedValue('https://bili.test/mid1.m4s');
+    await expect(api.getSongUrl(qqTrack)).resolves.toBe(
+      'https://bili.test/mid1.m4s',
+    );
+  });
+
+  test('显式 qq / netease 通道保持原行为：不调用 Meting 与 B 站兜底', async () => {
+    mockProvider = 'netease';
+    const n = loadAll();
+    const ntTrack = track('netease', '9');
+    n.nt.getSongUrl.mockResolvedValue(null);
+    await expect(n.api.getSongUrl(ntTrack)).resolves.toBeNull();
+    expect(n.meting.getSongUrl).not.toHaveBeenCalled();
+    expect(n.bb.searchSongs).not.toHaveBeenCalled();
+
+    mockProvider = 'qq';
+    const q = loadAll();
+    const qqTrack = track('qq', 'mid9');
+    q.qq.getSongUrl.mockResolvedValue(null);
+    await expect(q.api.getSongUrl(qqTrack)).resolves.toBeNull();
+    expect(q.meting.getSongUrl).not.toHaveBeenCalled();
+    expect(q.bb.searchSongs).not.toHaveBeenCalled();
+  });
+});
+
+describe('歌单与榜单', () => {
+  test('meting / auto：优先 Meting 歌单并返回无效条目；失败冷却后回退平台直连', async () => {
+    mockProvider = 'meting';
+    const { api, meting, nt } = loadAll();
+    const info: PlaylistInfo = {
+      id: '3778678',
+      source: 'meting',
+      name: '网易云歌单 3778678',
+      trackCount: 1,
+      tracks: [track('meting', 'netease:1', { metingServer: 'netease' })],
+    };
+    meting.loadPlaylist.mockResolvedValue({
+      info,
+      invalid: [{ name: '坏条目', artists: [], reason: '缺少歌曲 ID' }],
+    });
+    const loaded = await api.getPlaylistForImport('3778678', 'netease');
+    expect(loaded.playlist).toBe(info);
+    expect(loaded.invalid).toHaveLength(1);
+    expect(meting.loadPlaylist).toHaveBeenCalledWith('3778678', 'netease');
+
+    // QQ 链接映射到 tencent
+    meting.loadPlaylist.mockResolvedValue({ info, invalid: [] });
+    await api.getPlaylist('7011264340', 'qq');
+    expect(meting.loadPlaylist).toHaveBeenLastCalledWith(
+      '7011264340',
+      'tencent',
+    );
+
+    // Meting 失败 → 回退直连并冷却
+    meting.loadPlaylist.mockRejectedValue(new Error('meting down'));
+    nt.getPlaylist.mockResolvedValue({ ...info, source: 'netease' });
+    await expect(api.getPlaylist('3778678', 'netease')).resolves.toMatchObject({
+      source: 'netease',
+    });
+    expect(meting.loadPlaylist).toHaveBeenCalledTimes(3);
+    nt.getPlaylist.mockClear();
+    meting.loadPlaylist.mockClear();
+    await api.getPlaylist('3778678', 'netease');
+    expect(meting.loadPlaylist).not.toHaveBeenCalled();
+    expect(nt.getPlaylist).toHaveBeenCalledTimes(1);
+  });
+
+  test('QQ 热歌榜仍走 qq.getHotChart；显式 qq / netease 通道不调用 Meting', async () => {
+    mockProvider = 'auto';
+    const { api, qq, meting } = loadAll();
+    const hot: PlaylistInfo = {
+      id: 'qq_hot',
+      source: 'qq',
+      name: 'QQ 热歌榜',
+      trackCount: 0,
+      tracks: [],
+    };
+    qq.getHotChart.mockResolvedValue(hot);
+    await expect(api.getPlaylist('qq_hot')).resolves.toBe(hot);
+    expect(meting.loadPlaylist).not.toHaveBeenCalled();
+
+    mockProvider = 'qq';
+    const explicit = loadAll();
+    explicit.qq.getPlaylist.mockResolvedValue(hot);
+    await explicit.api.getPlaylist('7011264340', 'qq');
+    expect(explicit.qq.getPlaylist).toHaveBeenCalledWith('7011264340');
+    expect(explicit.meting.loadPlaylist).not.toHaveBeenCalled();
+    expect(explicit.nt.getPlaylist).not.toHaveBeenCalled();
+  });
+});
+
+describe('歌词 / 封面 / 连通性测试', () => {
+  test('Meting 曲目歌词与封面走 Meting，失败回退平台直连，最终为空', async () => {
+    const { api, meting, nt, qq } = loadAll();
+    const t = track('meting', 'netease:1', {
+      urlId: '1',
+      lyricId: '1',
+      picId: '99',
+      metingServer: 'netease',
+    });
+    meting.getLyric.mockResolvedValue({ lrc: '[00:00]hi', translation: '' });
+    await expect(api.getLyric(t)).resolves.toEqual({
+      lrc: '[00:00]hi',
+      translation: '',
+    });
+    expect(meting.getLyric).toHaveBeenCalledWith({
+      lyricId: '1',
+      urlId: '1',
+      metingServer: 'netease',
+    });
+
+    meting.getLyric.mockRejectedValue(new Error('down'));
+    nt.getLyric.mockResolvedValue({ lrc: '[00:00]nt', translation: '' });
+    await expect(api.getLyric(t)).resolves.toEqual({
+      lrc: '[00:00]nt',
+      translation: '',
+    });
+    expect(nt.getLyric).toHaveBeenCalledWith({ lyricId: '1' });
+
+    const tencent = track('meting', 'tencent:mid', {
+      urlId: 'mid',
+      lyricId: 'mid',
+      metingServer: 'tencent',
+    });
+    meting.getLyric.mockRejectedValue(new Error('down'));
+    qq.getLyric.mockResolvedValue({ lrc: '', translation: '' });
+    await expect(api.getLyric(tencent)).resolves.toEqual({
+      lrc: '',
+      translation: '',
+    });
+    expect(qq.getLyric).toHaveBeenCalledWith({ lyricId: 'mid' });
+
+    meting.getPicUrl.mockResolvedValue('https://p3.music.126.net/x.jpg');
+    await expect(
+      api.getPicUrl({
+        source: 'meting',
+        picId: '99',
+        metingServer: 'netease',
+      }),
+    ).resolves.toBe('https://p3.music.126.net/x.jpg');
+    expect(meting.getPicUrl).toHaveBeenCalledWith({
+      picId: '99',
+      metingServer: 'netease',
+    });
+  });
+
+  test('pingProvider：meting 直接测 Meting；auto 先测 Meting，失败回退 QQ / 网易云', async () => {
+    mockProvider = 'meting';
+    const m = loadAll();
+    m.meting.ping.mockResolvedValue({
+      ok: true,
+      ms: 88,
+      message: '连接正常，延迟 88 ms（met.liiiu.cn）',
+    });
+    await expect(m.api.pingProvider('meting')).resolves.toEqual({
+      ok: true,
+      message: 'Meting API：连接正常，延迟 88 ms（met.liiiu.cn）',
+    });
+    expect(m.qq.ping).not.toHaveBeenCalled();
+
+    mockProvider = 'auto';
+    const a1 = loadAll();
+    a1.meting.ping.mockResolvedValue({ ok: true, ms: 50, message: 'ok' });
+    await expect(a1.api.pingProvider('auto')).resolves.toEqual({
+      ok: true,
+      message: 'Meting API：ok（已优先使用）',
+    });
+    expect(a1.qq.ping).not.toHaveBeenCalled();
+
+    const a2 = loadAll();
+    a2.meting.ping.mockResolvedValue({ ok: false, ms: 5, message: 'timeout' });
+    a2.qq.ping.mockResolvedValue({ ok: true, ms: 20, message: '连接正常' });
+    const r2 = await a2.api.pingProvider('auto');
+    expect(r2.ok).toBe(true);
+    expect(r2.message).toContain('Meting API 暂不可用（timeout）');
+    expect(r2.message).toContain('QQ 音乐接口：连接正常');
+    expect(a2.nt.ping).not.toHaveBeenCalled();
+
+    const a3 = loadAll();
+    a3.meting.ping.mockResolvedValue({ ok: false, ms: 5, message: 'timeout' });
+    a3.qq.ping.mockResolvedValue({ ok: false, ms: 5, message: 'blocked' });
+    a3.nt.ping.mockResolvedValue({ ok: true, ms: 30, message: '连接正常' });
+    const r3 = await a3.api.pingProvider('auto');
+    expect(r3.ok).toBe(true);
+    expect(r3.message).toContain('已自动切换到网易云公开接口');
+
+    const a4 = loadAll();
+    a4.meting.ping.mockResolvedValue({ ok: false, ms: 5, message: 'm' });
+    a4.qq.ping.mockResolvedValue({ ok: false, ms: 5, message: 'q' });
+    a4.nt.ping.mockResolvedValue({ ok: false, ms: 5, message: 'n' });
+    const r4 = await a4.api.pingProvider('auto');
+    expect(r4.ok).toBe(false);
+    expect(r4.message).toContain('Meting API：m');
+    expect(r4.message).toContain('QQ 音乐接口：q');
+    expect(r4.message).toContain('网易云公开接口：n');
+  });
+});

@@ -550,6 +550,20 @@ describe('会话恢复 hydrate', () => {
     expect(player().shuffle).toBe(false);
   });
 
+  test('会话恢复保留 Meting 来源曲目与 metingServer 字段', async () => {
+    const metingTrack = {
+      ...track('m1'),
+      key: 'meting:netease:m1',
+      id: 'netease:m1',
+      source: 'meting' as const,
+      metingServer: 'netease' as const,
+    };
+    await hydrateWith({ queue: [metingTrack], index: 0 });
+    expect(player().queue).toEqual([metingTrack]);
+    expect(player().queue[0].metingServer).toBe('netease');
+    expect(player().index).toBe(0);
+  });
+
   test('下标为负数 / NaN 时回退到第一首', async () => {
     const [a, b] = makeTracks(['a', 'b']);
     await hydrateWith({

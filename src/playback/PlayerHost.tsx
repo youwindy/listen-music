@@ -14,6 +14,7 @@ import {
   type MusicPlayerEvent,
 } from '../services/musicPlayer';
 import { usePlayerStore } from '../store/playerStore';
+import { recordPlaybackFailure } from '../store/failureStore';
 
 /** 连续自动跳过上限，避免整张不可播放的歌单无限请求。 */
 const MAX_AUTO_SKIP = 8;
@@ -134,6 +135,8 @@ export default function PlayerHost() {
       if (isStale()) {
         return;
       }
+      // 播放阶段解析 / 重试仍失败：写入与导入阶段共用的解析失败记录
+      recordPlaybackFailure(cur, reason);
       const now = usePlayerStore.getState();
       failCountRef.current += 1;
       if (
@@ -301,6 +304,8 @@ export default function PlayerHost() {
       if (isStale()) {
         return;
       }
+      // 无可用播放地址（自动跳过或终止失败都记录）
+      recordPlaybackFailure(track, reason);
       const cur = usePlayerStore.getState();
       failCountRef.current += 1;
       if (
@@ -348,6 +353,7 @@ export default function PlayerHost() {
         }
         const cur = usePlayerStore.getState();
         const msg = e instanceof Error ? e.message : '网络异常';
+        recordPlaybackFailure(track, `获取播放地址失败：${msg}`);
         cur.setError(`获取播放地址失败：${msg}`);
         cur.setLoading(false);
         cur.setPlaying(false);

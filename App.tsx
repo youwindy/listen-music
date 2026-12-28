@@ -20,6 +20,7 @@ import MiniPlayer from './src/components/MiniPlayer';
 import UpdateModal from './src/components/UpdateModal';
 import { useSettingsStore } from './src/store/settingsStore';
 import { useLibraryStore } from './src/store/libraryStore';
+import { useFailureStore } from './src/store/failureStore';
 import {
   persistPlayerSessionNow,
   usePlayerStore,
@@ -50,6 +51,7 @@ function AppShell() {
   useEffect(() => {
     useSettingsStore.getState().hydrate();
     useLibraryStore.getState().hydrate();
+    useFailureStore.getState().hydrate();
     // 恢复上次的播放会话（队列 / 当前曲 / 进度 / 循环与随机模式，保持暂停态）
     usePlayerStore.getState().hydrate();
   }, []);
@@ -98,7 +100,7 @@ function AppShell() {
     return () => sub.remove();
   }, []);
 
-  // getCurrentRoute() 返回的是最内层聚焦页面（Tab 页为 Discover/Search/Library），
+  // getCurrentRoute() 返回的是最内层聚焦页面（Tab 页为 Discover/Library），
   // 这里取根导航器的当前路由，用于判断是否处于 Tabs / Player。
   const syncRoute = useCallback(() => {
     if (!navRef.isReady()) {

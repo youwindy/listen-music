@@ -1,5 +1,24 @@
 /** 歌曲来源平台。 */
-export type TrackSource = 'netease' | 'qq' | 'bilibili';
+export type TrackSource = 'netease' | 'qq' | 'bilibili' | 'meting';
+
+/** Meting API 数据源平台（netease=网易云音乐，tencent=QQ 音乐）。 */
+export type MetingServer = 'netease' | 'tencent';
+
+/** 解析失败发生的阶段：歌单导入预解析 / 播放地址解析。 */
+export type ParseFailureStage = 'import' | 'playback';
+
+/** 本地持久化的解析失败记录（导入与播放共用，按 key + stage 去重）。 */
+export interface ParseFailure {
+  /** 曲目唯一键（与 Track.key 一致；元数据无效的导入条目使用 import: 前缀） */
+  key: string;
+  name: string;
+  artists: string[];
+  source: TrackSource;
+  stage: ParseFailureStage;
+  reason: string;
+  /** 记录时间（毫秒时间戳） */
+  at: number;
+}
 
 export interface Track {
   /** 唯一键：`${source}:${id}` */
@@ -25,6 +44,8 @@ export interface Track {
   qqQuery?: string;
   qqIndex?: number;
   qqNum?: number;
+  /** Meting 曲目的数据源平台（source 为 meting 时使用） */
+  metingServer?: MetingServer;
 }
 
 /** 解析播放地址时需要的歌曲信息（搜索结果带 QQ 上下文，歌单曲目按歌名 + 歌手匹配）。 */
@@ -32,7 +53,13 @@ export type TrackUrlInput = Pick<Track, 'source' | 'urlId'> &
   Partial<
     Pick<
       Track,
-      'name' | 'artists' | 'qqQuery' | 'qqIndex' | 'qqNum' | 'duration'
+      | 'name'
+      | 'artists'
+      | 'qqQuery'
+      | 'qqIndex'
+      | 'qqNum'
+      | 'duration'
+      | 'metingServer'
     >
   >;
 

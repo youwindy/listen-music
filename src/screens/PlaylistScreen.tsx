@@ -18,13 +18,14 @@ import Cover from '../components/Cover';
 import SongRow from '../components/SongRow';
 import PlayPauseIcon from '../components/PlayPauseIcon';
 import { ErrorView, LoadingView, EmptyView } from '../components/StateView';
+import { sourceLabel } from '../utils/format';
 import { colors, radius, spacing } from '../theme';
 
 export default function PlaylistScreen() {
   const route = useRoute<RouteProp<RootStackParamList, 'Playlist'>>();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { id, source, saved } = route.params;
+  const { id, source, saved, snapshot, importSummary } = route.params;
 
   const [info, setInfo] = useState<PlaylistInfo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -49,6 +50,17 @@ export default function PlaylistScreen() {
   );
 
   const load = useCallback(async () => {
+    // 歌单导入预解析完成：直接展示仅含成功曲目的快照，不再重复请求（也避免把已跳过曲目带回来）
+    if (snapshot) {
+      setInfo(snapshot);
+      setError(null);
+      setLoading(false);
+      if (snapshot.name) {
+        navigation.setOptions({ title: snapshot.name });
+      }
+      return;
+    }
+
     const findLocal = () =>
       useLibraryStore
         .getState()
@@ -70,9 +82,19 @@ export default function PlaylistScreen() {
     setError(null);
     try {
       const data = await getPlaylist(id, source);
-      setInfo(data);
-      if (data.name) {
-        navigation.setOptions({ title: data.name });
+      // Meting 歌单接口不返回歌单名称：榜单等带标题进入时沿用入口标题（如「热歌榜」），
+      // 不显示通用的「网易云歌单 xxx」。
+      const paramTitle = route.params.title;
+      const isGenericMetingName =
+        data.source === 'meting' &&
+        !!paramTitle &&
+        data.name.endsWith(`歌单 ${id}`);
+      const display = isGenericMetingName
+        ? { ...data, name: paramTitle as string }
+        : data;
+      setInfo(display);
+      if (display.name) {
+        navigation.setOptions({ title: display.name });
       }
     } catch (e) {
       // 网络失败时，如果本地已保存过该歌单，则回退到保存的快照
@@ -86,7 +108,7 @@ export default function PlaylistScreen() {
     } finally {
       setLoading(false);
     }
-  }, [id, source, saved, navigation]);
+  }, [id, source, saved, snapshot, navigation, route.params.title]);
 
   useEffect(() => {
     load();
@@ -151,11 +173,24 @@ export default function PlaylistScreen() {
                 <Text style={styles.heroMeta}>by {info.creator}</Text>
               ) : null}
               <Text style={styles.heroMeta}>
-                共 {info.trackCount || tracks.length} 首
-                {info.source === 'qq' ? ' · QQ 音乐' : ' · 网易云音乐'}
+                共 {info.trackCount || tracks.length} 首 · {sourceLabel(info.source)}
               </Text>
+              {importSummary && importSummary.skipped > 0 ? (
+                <Text style={styles.heroSkipped}>
+                  已跳过 {importSummary.skipped} 首无法解析的曲目
+                </Text>
+              ) : null}
             </View>
           </View>
+          {importSummary ? (
+            <View style={styles.importBanner}>
+              <Text style={styles.importBannerText}>
+                {importSummary.skipped > 0
+                  ? `导入完成：共 ${importSummary.total} 首，保留 ${importSummary.kept} 首，已跳过 ${importSummary.skipped} 首无法解析的曲目（已记录，可在 设置 → 解析失败记录 查看）`
+                  : `导入完成：共 ${importSummary.total} 首，全部解析成功`}
+              </Text>
+            </View>
+          ) : null}
           {info.description ? (
             <Pressable onPress={() => setExpanded(v => !v)}>
               <Text
@@ -207,7 +242,14 @@ export default function PlaylistScreen() {
         </View>
       }
       ListEmptyComponent={
-        <EmptyView title="歌单为空" hint="暂时没有可播放的曲目" />
+        <EmptyView
+          title="歌单为空"
+          hint={
+            importSummary && importSummary.skipped > 0
+              ? '所有曲目均解析失败，已跳过并记录到解析失败记录'
+              : '暂时没有可播放的曲目'
+          }
+        />
       }
       renderItem={({ item, index }) => (
         <SongRow
@@ -258,6 +300,26 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 12,
     marginTop: 6,
+  },
+  heroSkipped: {
+    color: colors.warning,
+    fontSize: 12,
+    marginTop: 4,
+  },
+  importBanner: {
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 180, 84, 0.45)',
+    backgroundColor: 'rgba(255, 180, 84, 0.12)',
+  },
+  importBannerText: {
+    color: colors.warning,
+    fontSize: 12,
+    lineHeight: 18,
   },
   desc: {
     color: colors.textSecondary,

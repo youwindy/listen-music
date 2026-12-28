@@ -61,6 +61,38 @@ export function formatLyricOffset(sec: number): string {
   return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)}s`;
 }
 
+/** 毫秒时间戳 → YYYY-MM-DD HH:mm（无效时返回空字符串） */
+export function formatDateTime(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) {
+    return '';
+  }
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) {
+    return '';
+  }
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return (
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ` +
+    `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  );
+}
+
+/** 歌曲来源展示名（QQ 音乐 / 网易云 / B 站 / Meting API）。 */
+export function sourceLabel(source: string): string {
+  switch (source) {
+    case 'qq':
+      return 'QQ 音乐';
+    case 'netease':
+      return '网易云';
+    case 'bilibili':
+      return 'B 站';
+    case 'meting':
+      return 'Meting API';
+    default:
+      return '未知来源';
+  }
+}
+
 /** ISO 时间字符串 → YYYY-MM-DD（无效时返回空字符串） */
 export function formatDate(iso: string): string {
   if (!iso) {

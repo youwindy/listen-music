@@ -87,6 +87,7 @@ describe('歌词设置', () => {
       provider: 'netease',
       updateSource: 'official',
       customMirror: 'https://mirror.example/',
+      metingApi: 'https://met.liiiu.cn/meting/api',
       lyricFontSize: 'xlarge',
       lyricTranslation: true,
       favoriteSort: 'recent',
@@ -98,6 +99,7 @@ describe('歌词设置', () => {
       provider: 'netease',
       updateSource: 'official',
       customMirror: 'https://mirror.example/',
+      metingApi: 'https://met.liiiu.cn/meting/api',
       lyricFontSize: 'xlarge',
       lyricTranslation: false,
       favoriteSort: 'recent',
@@ -162,6 +164,7 @@ describe('收藏排序设置', () => {
       provider: 'netease',
       updateSource: 'official',
       customMirror: '',
+      metingApi: 'https://met.liiiu.cn/meting/api',
       lyricFontSize: 'large',
       lyricTranslation: false,
       favoriteSort: 'title',
@@ -174,6 +177,86 @@ describe('收藏排序设置', () => {
     expect(mockStorageSet).toHaveBeenLastCalledWith(
       SETTINGS_KEY,
       expect.objectContaining({ favoriteSort: 'recent' }),
+    );
+  });
+});
+
+describe('Meting API 设置', () => {
+  const DEFAULT_METING = 'https://met.liiiu.cn/meting/api';
+
+  test('默认使用内置 Meting 主地址；旧设置缺少该字段时保持默认', async () => {
+    const { useSettingsStore } = loadSettings();
+    expect(useSettingsStore.getState().metingApi).toBe(DEFAULT_METING);
+
+    mockStorageGet.mockResolvedValueOnce({
+      provider: 'auto',
+      updateSource: 'mirror',
+      customMirror: '',
+    });
+    const second = loadSettings();
+    await second.useSettingsStore.getState().hydrate();
+    expect(second.useSettingsStore.getState().metingApi).toBe(DEFAULT_METING);
+  });
+
+  test('hydrate：http 自动升级 https、去掉末尾斜杠；非法值回落默认；provider=meting 可恢复', async () => {
+    mockStorageGet.mockResolvedValueOnce({
+      provider: 'meting',
+      metingApi: 'http://Music.Example.com/meting/api/',
+    });
+    const first = loadSettings();
+    await first.useSettingsStore.getState().hydrate();
+    expect(first.useSettingsStore.getState().provider).toBe('meting');
+    expect(first.useSettingsStore.getState().metingApi).toBe(
+      'https://music.example.com/meting/api',
+    );
+
+    mockStorageGet.mockResolvedValueOnce({
+      metingApi: 'ftp://bad.example/api',
+    });
+    const second = loadSettings();
+    await second.useSettingsStore.getState().hydrate();
+    expect(second.useSettingsStore.getState().metingApi).toBe(DEFAULT_METING);
+
+    mockStorageGet.mockResolvedValueOnce({
+      metingApi: 'https://example.com/has space/api',
+    });
+    const third = loadSettings();
+    await third.useSettingsStore.getState().hydrate();
+    expect(third.useSettingsStore.getState().metingApi).toBe(DEFAULT_METING);
+  });
+
+  test('setMetingApi 规范化并写回完整设置快照；空串回落默认地址', async () => {
+    mockStorageGet.mockResolvedValueOnce({
+      provider: 'auto',
+      updateSource: 'mirror',
+      customMirror: '',
+    });
+    const { useSettingsStore } = loadSettings();
+    await useSettingsStore.getState().hydrate();
+    mockStorageSet.mockClear();
+
+    useSettingsStore
+      .getState()
+      .setMetingApi('http://api.injahow.cn/meting///');
+    expect(useSettingsStore.getState().metingApi).toBe(
+      'https://api.injahow.cn/meting',
+    );
+    expect(mockStorageSet).toHaveBeenLastCalledWith(
+      SETTINGS_KEY,
+      expect.objectContaining({
+        metingApi: 'https://api.injahow.cn/meting',
+        provider: 'auto',
+      }),
+    );
+
+    useSettingsStore.getState().setMetingApi('');
+    expect(useSettingsStore.getState().metingApi).toBe(DEFAULT_METING);
+
+    useSettingsStore.getState().setProvider('meting');
+    expect(useSettingsStore.getState().provider).toBe('meting');
+    expect(mockStorageSet).toHaveBeenLastCalledWith(
+      SETTINGS_KEY,
+      expect.objectContaining({ provider: 'meting' }),
     );
   });
 });

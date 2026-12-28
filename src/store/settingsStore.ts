@@ -1,10 +1,12 @@
 import { create } from 'zustand';
 import {
+  DEFAULT_METING_API,
   DEFAULT_PROVIDER,
   DEFAULT_UPDATE_SOURCE,
   type ProviderMode,
   type UpdateSourceMode,
 } from '../config';
+import { normalizeMetingApiUrl } from '../api/metingUrl';
 import { normalizeMirrorPrefix } from '../api/update';
 import { storageGet, storageSet } from '../services/storage';
 import {
@@ -30,6 +32,8 @@ interface SettingsState {
   updateSource: UpdateSourceMode;
   /** 自定义镜像前缀（已规范化，如 https://gh-proxy.org/；空字符串表示未设置） */
   customMirror: string;
+  /** Meting API 服务地址（已规范化；默认使用内置主地址并附带内置备用地址） */
+  metingApi: string;
   /** 歌词字号档位 */
   lyricFontSize: LyricFontSize;
   /** 有翻译歌词时是否展示译文 */
@@ -40,6 +44,7 @@ interface SettingsState {
   setProvider: (value: ProviderMode) => void;
   setUpdateSource: (value: UpdateSourceMode) => void;
   setCustomMirror: (value: string) => void;
+  setMetingApi: (value: string) => void;
   setLyricFontSize: (value: LyricFontSize) => void;
   setLyricTranslation: (value: boolean) => void;
   setFavoriteSort: (value: FavoriteSort) => void;
@@ -50,6 +55,7 @@ interface PersistedSettings {
   provider: ProviderMode;
   updateSource: UpdateSourceMode;
   customMirror: string;
+  metingApi: string;
   lyricFontSize: LyricFontSize;
   lyricTranslation: boolean;
   favoriteSort: FavoriteSort;
@@ -60,6 +66,7 @@ function snapshot(state: PersistedSettings): PersistedSettings {
     provider: state.provider,
     updateSource: state.updateSource,
     customMirror: state.customMirror,
+    metingApi: state.metingApi,
     lyricFontSize: state.lyricFontSize,
     lyricTranslation: state.lyricTranslation,
     favoriteSort: state.favoriteSort,
@@ -75,12 +82,20 @@ function normalizeProvider(value: unknown): ProviderMode {
     value === 'qq' ||
     value === 'netease' ||
     value === 'auto' ||
-    value === 'bilibili'
+    value === 'bilibili' ||
+    value === 'meting'
   ) {
     return value;
   }
   // 兼容旧版本存储的 gdstudio（GD 音乐台已移除）→ 回到自动（QQ 优先）
   return DEFAULT_PROVIDER;
+}
+
+function normalizeMetingApi(value: unknown): string {
+  if (typeof value !== 'string') {
+    return DEFAULT_METING_API;
+  }
+  return normalizeMetingApiUrl(value) || DEFAULT_METING_API;
 }
 
 function normalizeUpdateSource(value: unknown): UpdateSourceMode {
@@ -121,6 +136,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   provider: DEFAULT_PROVIDER,
   updateSource: DEFAULT_UPDATE_SOURCE,
   customMirror: '',
+  metingApi: DEFAULT_METING_API,
   lyricFontSize: DEFAULT_LYRIC_FONT_SIZE,
   lyricTranslation: DEFAULT_LYRIC_TRANSLATION,
   favoriteSort: DEFAULT_FAVORITE_SORT,
@@ -139,6 +155,11 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     const customMirror = normalizeCustomMirror(value);
     set({ customMirror });
     persist(snapshot({ ...get(), customMirror }));
+  },
+  setMetingApi: value => {
+    const metingApi = normalizeMetingApi(value);
+    set({ metingApi });
+    persist(snapshot({ ...get(), metingApi }));
   },
   setLyricFontSize: value => {
     const lyricFontSize = normalizeLyricFontSize(value);
@@ -163,6 +184,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       provider?: string;
       updateSource?: string;
       customMirror?: string;
+      metingApi?: string;
       lyricFontSize?: string;
       lyricTranslation?: unknown;
       favoriteSort?: unknown;
@@ -171,6 +193,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       provider: normalizeProvider(saved?.provider),
       updateSource: normalizeUpdateSource(saved?.updateSource),
       customMirror: normalizeCustomMirror(saved?.customMirror),
+      metingApi: normalizeMetingApi(saved?.metingApi),
       lyricFontSize: normalizeLyricFontSize(saved?.lyricFontSize),
       lyricTranslation: normalizeLyricTranslation(saved?.lyricTranslation),
       favoriteSort: normalizeFavoriteSort(saved?.favoriteSort),

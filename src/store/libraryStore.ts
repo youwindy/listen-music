@@ -1,5 +1,10 @@
 import { create } from 'zustand';
-import type { PlaylistInfo, SavedPlaylist, Track } from '../types';
+import type {
+  PlaylistInfo,
+  SavedPlaylist,
+  Track,
+  TrackSource,
+} from '../types';
 import { storageGet, storageSet } from '../services/storage';
 import { clampLyricOffset } from '../utils/lyric';
 
@@ -74,6 +79,15 @@ function normalizeLyricOffsets(value: unknown): Record<string, number> {
   return next;
 }
 
+function normalizePlaylistSource(value: unknown): TrackSource {
+  return value === 'qq' ||
+    value === 'bilibili' ||
+    value === 'meting' ||
+    value === 'netease'
+    ? value
+    : 'netease';
+}
+
 function normalizePlaylist(value: unknown): SavedPlaylist | null {
   if (!value || typeof value !== 'object') {
     return null;
@@ -82,8 +96,20 @@ function normalizePlaylist(value: unknown): SavedPlaylist | null {
   if (!p.id || !p.name) {
     return null;
   }
-  const source = p.source === 'qq' ? 'qq' : 'netease';
-  const tracks = Array.isArray(p.tracks) ? p.tracks : [];
+  const source = normalizePlaylistSource(p.source);
+  const tracks = (Array.isArray(p.tracks) ? p.tracks : []).map(t => {
+    if (!t || typeof t !== 'object') {
+      return t;
+    }
+    if (
+      t.source === 'meting' &&
+      t.metingServer !== 'netease' &&
+      t.metingServer !== 'tencent'
+    ) {
+      return { ...t, metingServer: 'netease' as const };
+    }
+    return t;
+  });
   return {
     id: String(p.id),
     source,

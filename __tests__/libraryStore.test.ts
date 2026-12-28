@@ -239,3 +239,113 @@ describe('libraryStore lyricOffsets', () => {
     expect(Object.keys(lastPayload.lyricOffsets)).toHaveLength(200);
   });
 });
+
+describe('libraryStore 已保存歌单来源（meting / bilibili）', () => {
+  test('hydrate 保留 meting / bilibili 来源与 metingServer，缺失时回落 netease', async () => {
+    const metingTrack: Track = {
+      key: 'meting:netease:1',
+      id: 'netease:1',
+      urlId: '1',
+      lyricId: '1',
+      picId: '',
+      source: 'meting',
+      name: '歌曲一',
+      artists: ['歌手'],
+      album: '',
+      duration: 0,
+      metingServer: 'netease',
+    };
+    const biliTrack: Track = {
+      key: 'bilibili:BV1',
+      id: 'BV1',
+      urlId: 'BV1',
+      lyricId: 'BV1',
+      picId: '',
+      source: 'bilibili',
+      name: '视频歌',
+      artists: ['UP'],
+      album: '',
+      duration: 0,
+    };
+    mockStorageGet.mockResolvedValueOnce({
+      playlists: [
+        {
+          id: '3778678',
+          source: 'meting',
+          name: '网易云歌单 3778678',
+          trackCount: 1,
+          tracks: [metingTrack],
+          savedAt: 2000,
+        },
+        {
+          id: 'BV1',
+          source: 'bilibili',
+          name: 'B 站歌单',
+          tracks: [biliTrack],
+          savedAt: 1000,
+        },
+        {
+          id: 'legacy',
+          source: 'unknown',
+          name: '旧来源',
+          tracks: [],
+          savedAt: 500,
+        },
+      ],
+    });
+    const { useLibraryStore } = loadLibrary();
+    await useLibraryStore.getState().hydrate();
+    const playlists = useLibraryStore.getState().playlists;
+    expect(playlists.map(p => `${p.source}:${p.key}`)).toEqual([
+      'meting:meting:3778678',
+      'bilibili:bilibili:BV1',
+      'netease:netease:legacy',
+    ]);
+    expect(playlists[0].tracks[0]).toEqual(metingTrack);
+    expect(playlists[1].tracks[0]).toEqual(biliTrack);
+  });
+
+  test('缺少 metingServer 的 meting 曲目补齐为 netease；savePlaylist 保存 meting 歌单键为 meting:<id>', async () => {
+    mockStorageGet.mockResolvedValueOnce({
+      playlists: [
+        {
+          id: '888',
+          source: 'meting',
+          name: '旧 Meting 歌单',
+          tracks: [
+            {
+              key: 'meting:netease:2',
+              id: 'netease:2',
+              urlId: '2',
+              lyricId: '2',
+              picId: '',
+              source: 'meting',
+              name: '歌曲二',
+              artists: [],
+              album: '',
+              duration: 0,
+            },
+          ],
+          savedAt: 1000,
+        },
+      ],
+    });
+    const { useLibraryStore, playlistKey } = loadLibrary();
+    await useLibraryStore.getState().hydrate();
+    expect(
+      useLibraryStore.getState().playlists[0].tracks[0].metingServer,
+    ).toBe('netease');
+
+    const key = playlistKey({ source: 'meting', id: '999' });
+    expect(key).toBe('meting:999');
+    useLibraryStore.getState().savePlaylist({
+      id: '999',
+      source: 'meting',
+      name: 'Meting 歌单',
+      trackCount: 0,
+      tracks: [],
+    });
+    expect(useLibraryStore.getState().playlists[0].key).toBe('meting:999');
+    expect(useLibraryStore.getState().playlists[0].trackCount).toBe(0);
+  });
+});

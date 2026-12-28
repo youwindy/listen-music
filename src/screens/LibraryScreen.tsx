@@ -20,6 +20,7 @@ import {
   filterAndSortFavorites,
   type FavoriteSort,
 } from '../utils/library';
+import { sourceLabel } from '../utils/format';
 import Cover from '../components/Cover';
 import SongRow from '../components/SongRow';
 import PlayPauseIcon from '../components/PlayPauseIcon';
@@ -228,7 +229,7 @@ export default function LibraryScreen() {
                     {[
                       item.creator,
                       `${item.trackCount || item.tracks.length} 首`,
-                      item.source === 'qq' ? 'QQ 音乐' : '网易云',
+                      sourceLabel(item.source),
                     ]
                       .filter(Boolean)
                       .join(' · ')}

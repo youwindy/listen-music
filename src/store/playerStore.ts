@@ -122,7 +122,10 @@ function isValidTrack(value: unknown): value is Track {
     typeof t.urlId === 'string' &&
     typeof t.lyricId === 'string' &&
     typeof t.name === 'string' &&
-    (t.source === 'qq' || t.source === 'netease' || t.source === 'bilibili') &&
+    (t.source === 'qq' ||
+      t.source === 'netease' ||
+      t.source === 'bilibili' ||
+      t.source === 'meting') &&
     Array.isArray(t.artists)
   );
 }

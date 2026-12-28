@@ -4,7 +4,6 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DiscoverScreen from '../screens/DiscoverScreen';
-import SearchScreen from '../screens/SearchScreen';
 import LibraryScreen from '../screens/LibraryScreen';
 import PlaylistScreen from '../screens/PlaylistScreen';
 import ParseScreen from '../screens/ParseScreen';
@@ -20,7 +19,6 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 
 const TAB_GLYPHS: Record<keyof TabParamList, string> = {
   Discover: '♫',
-  Search: '🔍',
   Library: '♥',
 };
 
@@ -52,11 +50,6 @@ function Tabs() {
         name="Discover"
         component={DiscoverScreen}
         options={{ title: '发现' }}
-      />
-      <Tab.Screen
-        name="Search"
-        component={SearchScreen}
-        options={{ title: '搜索' }}
       />
       <Tab.Screen
         name="Library"

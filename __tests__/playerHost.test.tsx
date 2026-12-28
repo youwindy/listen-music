@@ -54,11 +54,13 @@ jest.mock('../src/api', () => ({
 
 import PlayerHost from '../src/playback/PlayerHost';
 import { useLibraryStore } from '../src/store/libraryStore';
+import { useFailureStore } from '../src/store/failureStore';
 import { usePlayerStore } from '../src/store/playerStore';
 import { resolveLyricSeekTime } from '../src/utils/lyric';
 
 const INITIAL_PLAYER_STATE = usePlayerStore.getState();
 const INITIAL_LIBRARY_STATE = useLibraryStore.getState();
+const INITIAL_FAILURE_STATE = useFailureStore.getState();
 
 function track(id: string, overrides: Partial<Track> = {}): Track {
   return {
@@ -147,6 +149,7 @@ beforeEach(async () => {
   mockListeners = [];
   usePlayerStore.setState(INITIAL_PLAYER_STATE, true);
   useLibraryStore.setState(INITIAL_LIBRARY_STATE, true);
+  useFailureStore.setState(INITIAL_FAILURE_STATE, true);
   renderer = undefined;
   await renderHost();
 });
@@ -922,5 +925,86 @@ describe('歌词点句跳转', () => {
     expect(mockGetSongUrl).not.toHaveBeenCalled();
     expect(mockPrepareTrack).not.toHaveBeenCalled();
     expect(mockPlayUrl).not.toHaveBeenCalled();
+  });
+});
+
+describe('解析失败记录（播放阶段）', () => {
+  test('无可用地址终止失败时写入播放失败记录', async () => {
+    const [a] = makeTracks(1);
+    mockGetSongUrl.mockResolvedValue(null);
+    await act(async () => {
+      player().playQueue([a], 0);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const records = useFailureStore.getState().records;
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      key: 'qq:t1',
+      name: '歌曲t1',
+      artists: ['歌手甲', '歌手乙'],
+      source: 'qq',
+      stage: 'playback',
+      reason: '暂无可用音源',
+    });
+  });
+
+  test('自动跳过时记录被跳过曲目；后续曲目正常播放不新增记录', async () => {
+    const [a, b] = makeTracks(2);
+    mockGetSongUrl.mockImplementation(async (input: unknown) => {
+      const t = input as Track;
+      return t.id === 't1' ? null : `https://cdn.test/${t.id}.mp3`;
+    });
+    await act(async () => {
+      player().playQueue([a, b], 0);
+      for (let i = 0; i < 6; i += 1) {
+        await Promise.resolve();
+      }
+    });
+    await flush();
+    expect(player().index).toBe(1);
+    expect(player().notice).toBe('《歌曲t1》暂无可用音源，已自动跳过');
+    const records = useFailureStore.getState().records;
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      key: 'qq:t1',
+      stage: 'playback',
+      reason: '暂无可用音源',
+    });
+  });
+
+  test('解析抛错时记录「获取播放地址失败：…」且保持不自动跳过', async () => {
+    const [a, b] = makeTracks(2);
+    mockGetSongUrl.mockRejectedValueOnce(new Error('Meting 请求超时'));
+    await act(async () => {
+      player().playQueue([a, b], 0);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(player().index).toBe(0);
+    expect(player().error).toBe('获取播放地址失败：Meting 请求超时');
+    const records = useFailureStore.getState().records;
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      key: 'qq:t1',
+      stage: 'playback',
+      reason: '获取播放地址失败：Meting 请求超时',
+    });
+  });
+
+  test('原生报错重试后仍失败（force 刷新拿不到地址）时记录播放失败', async () => {
+    const [a, b] = makeTracks(2);
+    await playSimple([a, b], 0);
+    mockGetSongUrl.mockResolvedValueOnce(null);
+    await emit({ type: 'error', message: 'decoder failed' });
+    await flush();
+    expect(player().index).toBe(1);
+    const records = useFailureStore.getState().records;
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      key: 'qq:t1',
+      stage: 'playback',
+      reason: '播放失败',
+    });
   });
 });
