@@ -1,6 +1,7 @@
 import type { LyricResult, Track } from '../types';
 import { ApiError, fetchJson } from './http';
 import { md5 } from './md5';
+import * as meting from './meting';
 import * as nt from './netease';
 
 /**
@@ -428,9 +429,46 @@ function lyricCandidates(rawTitle: string): string[] {
   return out.slice(0, 4);
 }
 
+function hasArtistOverlap(
+  trackArtists: string[] | undefined,
+  candidateArtists: string[],
+): boolean {
+  const wanted = (trackArtists || []).map(normalizeName).filter(Boolean);
+  if (wanted.length === 0) {
+    return false;
+  }
+  return candidateArtists.some(artist => {
+    const na = normalizeName(artist);
+    return !!na && wanted.some(w => na.includes(w) || w.includes(na));
+  });
+}
+
+/** 取匹配到的网易云歌曲歌词：直连为空 / 异常时用 Meting server=netease 兜底。 */
+async function fetchNeteaseLyric(lyricId: string): Promise<LyricResult> {
+  try {
+    const direct = await nt.getLyric({ lyricId });
+    if (direct.lrc && direct.lrc.trim()) {
+      return direct;
+    }
+  } catch {
+    // 直连失败，尝试 Meting
+  }
+  try {
+    const fallback = await meting.getLyric({ lyricId, metingServer: 'netease' });
+    if (fallback.lrc && fallback.lrc.trim()) {
+      return fallback;
+    }
+  } catch {
+    // 忽略，按无歌词处理
+  }
+  return { lrc: '', translation: '' };
+}
+
 /**
  * 为 B 站视频匹配同名歌词：从标题提取候选歌名 → 网易云搜索同名歌曲 → 取歌词。
- * 匹配不到返回空字符串（播放页显示暂无歌词）。
+ * 同名结果优先歌手匹配的版本，并按序尝试前几条，避免命中无歌词的翻唱 / 伴奏；
+ * 直连歌词失败 / 为空时再用 Meting server=netease 兜底。
+ * 匹配不到返回空字符串（播放页显示暂无歌词，可手动重新加载）。
  */
 export async function getLyric(track: {
   name?: string;
@@ -454,19 +492,29 @@ export async function getLyric(track: {
     }
     try {
       const list = await nt.searchSongs(cand, 1, 5);
-      const match = list.find(t => {
-        const tn = normalizeName(t.name);
-        return (
-          tn.length >= 1 &&
-          (tn === target || tn.includes(target) || target.includes(tn))
-        );
-      });
-      if (!match) {
-        continue;
+      const matches = list
+        .map((t, index) => ({ t, index }))
+        .filter(({ t }) => {
+          const tn = normalizeName(t.name);
+          return (
+            tn.length >= 1 &&
+            (tn === target || tn.includes(target) || target.includes(tn))
+          );
+        })
+        .sort((a, b) => {
+          const aScore = hasArtistOverlap(track.artists, a.t.artists) ? 0 : 1;
+          const bScore = hasArtistOverlap(track.artists, b.t.artists) ? 0 : 1;
+          return aScore - bScore || a.index - b.index;
+        })
+        .slice(0, 3);
+      for (const { t } of matches) {
+        const lyric = await fetchNeteaseLyric(t.id);
+        if (lyric.lrc && lyric.lrc.trim()) {
+          result = lyric;
+          break;
+        }
       }
-      const lyric = await nt.getLyric({ lyricId: match.id });
-      if (lyric.lrc && lyric.lrc.trim()) {
-        result = lyric;
+      if (result.lrc) {
         break;
       }
     } catch {

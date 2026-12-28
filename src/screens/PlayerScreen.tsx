@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -34,6 +34,7 @@ import {
 import {
   LYRIC_OFFSET_MAX,
   LYRIC_OFFSET_STEP,
+  buildLyricRequest,
   hasLyricTranslation,
   resolveLyricSeekTime,
 } from '../utils/lyric';
@@ -91,12 +92,16 @@ export default function PlayerScreen() {
   const [showLyrics, setShowLyrics] = useState(false);
   const [lyric, setLyric] = useState<LyricResult>(EMPTY_LYRIC);
   const [lrcLoading, setLrcLoading] = useState(false);
+  const [lyricReload, setLyricReload] = useState(0);
+  const handledLyricReloadRef = useRef(0);
   const [sheet, setSheet] = useState<'timer' | 'rate' | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   const trackKey = track?.key;
   const lyricId = track?.lyricId;
   const source = track?.source;
+  const urlId = track?.urlId;
+  const metingServer = track?.metingServer;
   const trackName = track?.name;
   const artistKey = track?.artists.join('\u0001') ?? '';
 
@@ -107,10 +112,18 @@ export default function PlayerScreen() {
 
   useEffect(() => {
     if (!lyricId || !source) {
+      setLyric(EMPTY_LYRIC);
+      setLrcLoading(false);
       return;
     }
-    const cacheKey = `${source}:${lyricId}`;
-    const cached = lyricCache.get(cacheKey);
+    // 缓存 key 纳入 metingServer：同一 lyricId 在不同 Meting 来源下不串用
+    const cacheKey = `${source}:${metingServer ?? ''}:${lyricId}`;
+    // 每次「重新加载」只消费一次：消费后切走再回到本曲仍可命中已缓存歌词
+    const reloadRequested = lyricReload > handledLyricReloadRef.current;
+    if (reloadRequested) {
+      handledLyricReloadRef.current = lyricReload;
+    }
+    const cached = reloadRequested ? undefined : lyricCache.get(cacheKey);
     if (cached !== undefined) {
       setLyric(cached);
       setLrcLoading(false);
@@ -119,15 +132,22 @@ export default function PlayerScreen() {
     let cancelled = false;
     setLyric(EMPTY_LYRIC);
     setLrcLoading(true);
-    getLyric({
-      source,
-      lyricId,
-      name: trackName,
-      artists: artistKey ? artistKey.split('\u0001') : undefined,
-    })
+    getLyric(
+      buildLyricRequest({
+        source,
+        lyricId,
+        urlId,
+        metingServer,
+        name: trackName,
+        artists: artistKey ? artistKey.split('\u0001') : undefined,
+      }),
+    )
       .then(result => {
         if (!cancelled) {
-          lyricCache.set(cacheKey, result);
+          // 只缓存成功拿到的歌词：空结果/暂时失败不锁死本次会话，便于重新加载
+          if (result.lrc && result.lrc.trim()) {
+            lyricCache.set(cacheKey, result);
+          }
           setLyric(result);
         }
       })
@@ -144,7 +164,20 @@ export default function PlayerScreen() {
     return () => {
       cancelled = true;
     };
-  }, [trackKey, lyricId, source, trackName, artistKey]);
+  }, [
+    trackKey,
+    lyricId,
+    source,
+    urlId,
+    metingServer,
+    trackName,
+    artistKey,
+    lyricReload,
+  ]);
+
+  const reloadLyric = () => {
+    setLyricReload(n => n + 1);
+  };
 
   useEffect(() => {
     if (sleepTimerMode !== 'duration' || sleepTimerEndsAt == null) {
@@ -306,6 +339,7 @@ export default function PlayerScreen() {
               showTranslation={lyricTranslation}
               loading={lrcLoading}
               onSeek={seekToLyricLine}
+              onRetry={reloadLyric}
             />
             <View style={styles.lyricTools}>
               <View style={styles.lyricToolGroup}>

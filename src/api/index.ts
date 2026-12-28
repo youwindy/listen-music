@@ -8,6 +8,7 @@ import type {
   TrackSource,
   TrackUrlInput,
 } from '../types';
+import type { LyricTrackInput } from '../utils/lyric';
 import * as bb from './bilibili';
 import * as meting from './meting';
 import * as nt from './netease';
@@ -628,50 +629,95 @@ export async function prefetchSongUrl(
 
 /* ------------------------------ 歌词 ------------------------------ */
 
-export async function getLyric(
-  track: Pick<Track, 'source' | 'lyricId'> &
-    Partial<Pick<Track, 'name' | 'artists' | 'urlId' | 'metingServer'>>,
+const EMPTY_LYRIC: LyricResult = { lrc: '', translation: '' };
+
+function hasLyricText(result: LyricResult | null | undefined): boolean {
+  return !!result && typeof result.lrc === 'string' && !!result.lrc.trim();
+}
+
+async function tryLyric(fetchLyric: () => Promise<LyricResult>): Promise<LyricResult> {
+  try {
+    return await fetchLyric();
+  } catch {
+    return EMPTY_LYRIC;
+  }
+}
+
+/** 通过 Meting type=lrc 取歌词；指定 server，避免把 QQ songmid 误按网易云 ID 请求。 */
+async function fetchMetingLyric(
+  server: MetingServer,
+  track: LyricTrackInput,
 ): Promise<LyricResult> {
+  const lyricId = String(track.lyricId || '').trim();
+  if (!lyricId) {
+    return EMPTY_LYRIC;
+  }
+  const urlId = String(track.urlId || '').trim();
+  return tryLyric(() =>
+    meting.getLyric({
+      lyricId,
+      ...(urlId ? { urlId } : {}),
+      metingServer: server,
+    }),
+  );
+}
+
+/** 原平台直连歌词：tencent 走 QQ oiapi，netease 走网易云公开接口。 */
+async function fetchPlatformLyric(
+  server: MetingServer,
+  lyricId: string,
+): Promise<LyricResult> {
+  const id = String(lyricId || '').trim();
+  if (!id) {
+    return EMPTY_LYRIC;
+  }
+  return tryLyric(() =>
+    server === 'tencent'
+      ? qq.getLyric({ lyricId: id })
+      : nt.getLyric({ lyricId: id }),
+  );
+}
+
+export async function getLyric(track: LyricTrackInput): Promise<LyricResult> {
+  if (track.source === 'bilibili') {
+    return tryLyric(() => bb.getLyric(track));
+  }
+  const lyricId = String(track.lyricId || '').trim();
+  if (!lyricId) {
+    return EMPTY_LYRIC;
+  }
   if (track.source === 'qq') {
-    return qq.getLyric(track);
+    // 1. QQ 直连（oiapi；自带详情缓存回退）
+    const direct = await fetchPlatformLyric('tencent', lyricId);
+    if (hasLyricText(direct)) {
+      return direct;
+    }
+    // 2. Meting server=tencent 兜底（不把空结果直接当最终结果）
+    const fallback = await fetchMetingLyric('tencent', track);
+    return hasLyricText(fallback) ? fallback : EMPTY_LYRIC;
   }
   if (track.source === 'netease') {
-    return nt.getLyric(track);
-  }
-  if (track.source === 'bilibili') {
-    return bb.getLyric(track);
+    // 1. 网易云公开接口直连（带翻译）
+    const direct = await fetchPlatformLyric('netease', lyricId);
+    if (hasLyricText(direct)) {
+      return direct;
+    }
+    // 2. Meting server=netease 兜底
+    const fallback = await fetchMetingLyric('netease', track);
+    return hasLyricText(fallback) ? fallback : EMPTY_LYRIC;
   }
   if (track.source === 'meting') {
+    // 歌单经 Meting 导入：严格按曲目自己的 metingServer 走 Meting → 对应平台直连
     const server: MetingServer =
       track.metingServer === 'tencent' ? 'tencent' : 'netease';
-    // 1. Meting type=lrc
-    try {
-      const r = await meting.getLyric({
-        lyricId: track.lyricId,
-        urlId: track.urlId,
-        metingServer: server,
-      });
-      if (r.lrc && r.lrc.trim()) {
-        return r;
-      }
-    } catch {
-      // 继续原平台直连歌词
+    const viaMeting = await fetchMetingLyric(server, track);
+    if (hasLyricText(viaMeting)) {
+      return viaMeting;
     }
-    // 2. 原平台直连歌词（失败时显示暂无歌词）
-    try {
-      const r =
-        server === 'tencent'
-          ? await qq.getLyric({ lyricId: track.lyricId })
-          : await nt.getLyric({ lyricId: track.lyricId });
-      if (r.lrc && r.lrc.trim()) {
-        return r;
-      }
-    } catch {
-      // 忽略
-    }
-    return { lrc: '', translation: '' };
+    const direct = await fetchPlatformLyric(server, lyricId);
+    return hasLyricText(direct) ? direct : EMPTY_LYRIC;
   }
-  return { lrc: '', translation: '' };
+  return EMPTY_LYRIC;
 }
 
 /* ------------------------------ 封面 ------------------------------ */

@@ -79,7 +79,7 @@ export const HOT_KEYWORDS = [
  * 应用版本号（需与 android/app/build.gradle 的 versionName、package.json 的 version 保持一致；
  * 运行时优先以原生 PackageInfo.versionName 为准）。
  */
-export const APP_VERSION = '1.7.1';
+export const APP_VERSION = '1.7.2';
 
 /** 更新源策略：mirror=镜像优先，auto=官方优先失败走镜像，official=仅官方。 */
 export type UpdateSourceMode = 'mirror' | 'auto' | 'official';

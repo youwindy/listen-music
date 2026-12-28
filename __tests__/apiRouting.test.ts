@@ -543,3 +543,133 @@ describe('播放地址预取与在途去重', () => {
     await expect(b).resolves.toBe('https://cdn.test/2.mp3');
   });
 });
+
+describe('歌词路由与跨通道兜底', () => {
+  test('meting 来源按 metingServer 请求：tencent 空结果时回退 QQ 直连', async () => {
+    const { api, meting, qq, nt } = loadAll();
+    const tencent = track('meting', 'tencent:004EALe94Pdesa', {
+      urlId: '004EALe94Pdesa',
+      lyricId: '004EALe94Pdesa',
+      metingServer: 'tencent',
+    });
+    meting.getLyric.mockResolvedValueOnce({
+      lrc: '词：文咏曜',
+      translation: '',
+    });
+    await expect(api.getLyric(tencent)).resolves.toEqual({
+      lrc: '词：文咏曜',
+      translation: '',
+    });
+    expect(meting.getLyric).toHaveBeenCalledWith({
+      lyricId: '004EALe94Pdesa',
+      urlId: '004EALe94Pdesa',
+      metingServer: 'tencent',
+    });
+    expect(qq.getLyric).not.toHaveBeenCalled();
+    expect(nt.getLyric).not.toHaveBeenCalled();
+
+    meting.getLyric.mockResolvedValueOnce({ lrc: '', translation: '' });
+    qq.getLyric.mockResolvedValueOnce({
+      lrc: '[00:00.00]晴天',
+      translation: '',
+    });
+    await expect(api.getLyric(tencent)).resolves.toEqual({
+      lrc: '[00:00.00]晴天',
+      translation: '',
+    });
+    expect(qq.getLyric).toHaveBeenCalledWith({ lyricId: '004EALe94Pdesa' });
+  });
+
+  test('QQ 来源优先 oiapi 直连，空结果或抛错时回退 Meting server=tencent', async () => {
+    const { api, qq, meting } = loadAll();
+    const t = track('qq', '0039MnYb0qxYhV');
+    qq.getLyric.mockResolvedValueOnce({
+      lrc: '[00:00.00]qq direct',
+      translation: '',
+    });
+    await expect(api.getLyric(t)).resolves.toEqual({
+      lrc: '[00:00.00]qq direct',
+      translation: '',
+    });
+    expect(meting.getLyric).not.toHaveBeenCalled();
+
+    qq.getLyric.mockResolvedValueOnce({ lrc: '  ', translation: '' });
+    meting.getLyric.mockResolvedValueOnce({
+      lrc: '[00:00.00]meting qq',
+      translation: '',
+    });
+    await expect(api.getLyric(t)).resolves.toEqual({
+      lrc: '[00:00.00]meting qq',
+      translation: '',
+    });
+    expect(meting.getLyric).toHaveBeenLastCalledWith({
+      lyricId: '0039MnYb0qxYhV',
+      urlId: '0039MnYb0qxYhV',
+      metingServer: 'tencent',
+    });
+
+    qq.getLyric.mockRejectedValueOnce(new Error('oiapi down'));
+    meting.getLyric.mockResolvedValueOnce({ lrc: '', translation: '' });
+    await expect(api.getLyric(t)).resolves.toEqual({
+      lrc: '',
+      translation: '',
+    });
+  });
+
+  test('网易云来源优先直连，空结果或抛错时回退 Meting server=netease 并保留翻译', async () => {
+    const { api, nt, meting } = loadAll();
+    const t = track('netease', '186016');
+    nt.getLyric.mockResolvedValueOnce({
+      lrc: '[00:00.00]nt',
+      translation: '[00:00.00]译文',
+    });
+    await expect(api.getLyric(t)).resolves.toEqual({
+      lrc: '[00:00.00]nt',
+      translation: '[00:00.00]译文',
+    });
+    expect(meting.getLyric).not.toHaveBeenCalled();
+
+    nt.getLyric.mockRejectedValueOnce(new Error('nt down'));
+    meting.getLyric.mockResolvedValueOnce({
+      lrc: '[00:00.00]meting nt',
+      translation: '[00:00.00]译文2',
+    });
+    await expect(api.getLyric(t)).resolves.toEqual({
+      lrc: '[00:00.00]meting nt',
+      translation: '[00:00.00]译文2',
+    });
+    expect(meting.getLyric).toHaveBeenLastCalledWith({
+      lyricId: '186016',
+      urlId: '186016',
+      metingServer: 'netease',
+    });
+
+    nt.getLyric.mockResolvedValueOnce({ lrc: '', translation: '' });
+    meting.getLyric.mockRejectedValueOnce(new Error('meting down'));
+    await expect(api.getLyric(t)).resolves.toEqual({
+      lrc: '',
+      translation: '',
+    });
+  });
+
+  test('B 站来源保持同名匹配；缺少 lyricId 时返回空歌词', async () => {
+    const { api, bb } = loadAll();
+    const b = track('bilibili', 'BV1xx', {
+      name: '晴天',
+      artists: ['周杰伦'],
+    });
+    bb.getLyric.mockResolvedValueOnce({
+      lrc: '[00:00.00]bili',
+      translation: '',
+    });
+    await expect(api.getLyric(b)).resolves.toEqual({
+      lrc: '[00:00.00]bili',
+      translation: '',
+    });
+    expect(bb.getLyric).toHaveBeenCalledWith(b);
+
+    await expect(
+      api.getLyric(track('netease', '', { lyricId: '' })),
+    ).resolves.toEqual({ lrc: '', translation: '' });
+  });
+});

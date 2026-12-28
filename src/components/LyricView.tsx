@@ -36,6 +36,8 @@ interface Props {
   loading?: boolean;
   /** 点击歌词行时回调（参数为该行原始时间戳与下标，偏移换算由调用方处理） */
   onSeek?: (lineTimeSec: number, lineIndex: number) => void;
+  /** 暂无歌词时点击「重新加载」的回调（不传则不显示按钮） */
+  onRetry?: () => void;
 }
 
 interface RowLayout {
@@ -53,6 +55,7 @@ export default function LyricView({
   showTranslation = true,
   loading,
   onSeek,
+  onRetry,
 }: Props) {
   const baseLines = useMemo(() => parseLrc(lrc), [lrc]);
   const lines = useMemo(
@@ -208,6 +211,19 @@ export default function LyricView({
     return (
       <View style={styles.center}>
         <Text style={styles.hint}>暂无歌词</Text>
+        {onRetry ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="重新加载歌词"
+            style={({ pressed }) => [
+              styles.retryBtn,
+              pressed && styles.rowPressed,
+            ]}
+            onPress={onRetry}
+            hitSlop={6}>
+            <Text style={styles.retryText}>重新加载</Text>
+          </Pressable>
+        ) : null}
       </View>
     );
   }
@@ -277,6 +293,20 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 13,
     marginTop: spacing.sm,
+  },
+  retryBtn: {
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xs + 2,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  retryText: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '600',
   },
   row: {
     paddingHorizontal: spacing.lg,

@@ -1,4 +1,29 @@
-import type { LyricLine } from '../types';
+import type { LyricLine, Track } from '../types';
+
+/** 歌词请求所需字段：meting 曲目必须带上 metingServer / urlId。 */
+export type LyricTrackInput = Pick<Track, 'source' | 'lyricId'> &
+  Partial<Pick<Track, 'name' | 'artists' | 'urlId' | 'metingServer'>>;
+
+/** 从播放页曲目构造歌词请求，保留 metingServer / urlId，避免 Meting 来源被误按默认平台请求。 */
+export function buildLyricRequest(track: LyricTrackInput): LyricTrackInput {
+  const request: LyricTrackInput = {
+    source: track.source,
+    lyricId: track.lyricId,
+  };
+  if (track.urlId) {
+    request.urlId = track.urlId;
+  }
+  if (track.metingServer) {
+    request.metingServer = track.metingServer;
+  }
+  if (track.name) {
+    request.name = track.name;
+  }
+  if (track.artists && track.artists.length > 0) {
+    request.artists = track.artists;
+  }
+  return request;
+}
 
 /**
  * 解析 LRC 歌词文本。支持一行多个时间标签、[mm:ss] / [mm:ss.xx] / [mm:ss.xxx]。

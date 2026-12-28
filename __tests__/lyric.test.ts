@@ -1,4 +1,5 @@
 import {
+  buildLyricRequest,
   clampLyricOffset,
   findActiveLyricIndex,
   hasLyricTranslation,
@@ -230,5 +231,41 @@ describe('resolveLyricSeekTime', () => {
     expect(resolveLyricSeekTime(12, NaN, 180)).toBe(12);
     expect(resolveLyricSeekTime(12, Infinity, 180)).toBe(12);
     expect(resolveLyricSeekTime(12, -Infinity, 180)).toBe(12);
+  });
+});
+
+describe('buildLyricRequest', () => {
+  test('保留 metingServer / urlId 与歌名歌手，供 Meting QQ 歌单等场景正确路由', () => {
+    expect(
+      buildLyricRequest({
+        source: 'meting',
+        lyricId: '004EALe94Pdesa',
+        urlId: '004EALe94Pdesa',
+        metingServer: 'tencent',
+        name: '雾雨一夜',
+        artists: ['文咏曜'],
+      }),
+    ).toEqual({
+      source: 'meting',
+      lyricId: '004EALe94Pdesa',
+      urlId: '004EALe94Pdesa',
+      metingServer: 'tencent',
+      name: '雾雨一夜',
+      artists: ['文咏曜'],
+    });
+  });
+
+  test('可选字段为空时不下发，避免用空值覆盖路由', () => {
+    expect(
+      buildLyricRequest({
+        source: 'netease',
+        lyricId: '186016',
+        name: '',
+        artists: [],
+      }),
+    ).toEqual({
+      source: 'netease',
+      lyricId: '186016',
+    });
   });
 });
