@@ -5,7 +5,7 @@
 - GitHub 仓库：<https://github.com/youwindy/listen-music>
 - 下载最新版：<https://github.com/youwindy/listen-music/releases/latest>
 - 应用名：**听歌** ｜ 包名：`com.listenmusic.app` ｜ React Native 注册名：`ListenMusic`
-- 当前版本：**v1.7.0**（`versionCode 10`），[Release 页面](https://github.com/youwindy/listen-music/releases)
+- 当前版本：**v1.7.0**（`versionCode 10`），[Release v1.7.0](https://github.com/youwindy/listen-music/releases/tag/v1.7.0)
 - 构建产物：`android/app/build/outputs/apk/release/app-release.apk`
 
 ## 功能
@@ -256,8 +256,9 @@ $env:JAVA_HOME = "<JDK 17 路径>"   # 例如 D:\env\JDK
 - `minifyEnabled` + `shrinkResources`：R8 代码压缩、混淆与资源裁剪（`android/app/proguard-rules.pro` 保留了原生模块与第三方库规则）。
 - `packaging.jniLibs.useLegacyPackaging = true`：`.so` 在 APK 内压缩存储（安装时解压）。
 - 已移除未使用的 `react-native-video` 与模板示例依赖，进一步精简依赖与安装包。
-- 对比：优化前通用包约 72.3 MB → 上一正式版 v1.6.1 为 10,463,994 字节（约 10.0 MiB，减少约 86%）；v1.7.0 正式包体积与 SHA-256 待发布后补充。
-- v1.6.1 正式包 SHA-256：`E5CBA1CB75EEADF3BDA7648A5F5D21EFFE069FF31B83B3E4F6701FC78291D737`（仅 `arm64-v8a`，使用 `android/app/debug.keystore` 签名）。
+- 对比：优化前通用包约 72.3 MB → 当前 v1.7.0 正式包 10,515,950 字节（约 10.0 MiB，较优化前减少约 86%）。
+- v1.7.0 正式包 SHA-256：`A861768EAA4CFC68C6334F2DD00D04A769DBFAFBF3E5295F20B5E715CBE64F14`（仅 `arm64-v8a`，使用 `android/app/debug.keystore` 签名）。
+- 上一正式版 v1.6.1 为 10,463,994 字节，SHA-256：`E5CBA1CB75EEADF3BDA7648A5F5D21EFFE069FF31B83B3E4F6701FC78291D737`。
 
 ## 合规说明
 
